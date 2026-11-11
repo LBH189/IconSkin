@@ -33,8 +33,14 @@ def main():
     blanks = [g for g in guards if g.text() == '?']
     print('缩略图读不出的：%d 个' % len(blanks))
 
-    # 第二套（生成出来的库）也看一眼
-    dlg.list.setCurrentRow(2)
+    # 切到「图标库·抽象」这一套，让截图里直接能看到抽象图标
+    target = None
+    for i in range(dlg.list.count()):
+        if '抽象' in dlg.list.item(i).text():
+            target = i
+            break
+    dlg.list.setCurrentRow(2 if target is None else target)
+    dlg.list.scrollToItem(dlg.list.item(dlg.list.currentRow()))
     for _ in range(4):
         app.processEvents()
     print('切到：%s ｜ 格子 %d 个' % (dlg.lbl_pack.text(), dlg.grid.count()))

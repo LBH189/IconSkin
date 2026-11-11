@@ -24,6 +24,7 @@ STYLES = [
     ('cute', '图标库·可爱', '奶油粉彩圆角卡 + 圆润描边'),
     ('tech', '图标库·科技', '深空蓝底 + 青蓝网格与角标'),
     ('forest', '图标库·森林', '墨绿渐层 + 藤叶暗纹'),
+    ('abstract', '图标库·抽象', '不看原 logo，按软件特点重画的几何形'),
 ]
 
 
@@ -380,9 +381,19 @@ def style_forest(logo):
     return canvas
 
 
+def style_abstract(logo, name=''):
+    """按软件特点重画的几何抽象形；没收录的图标退回霓虹风，不至于生成失败"""
+    from . import abstracts
+    try:
+        return abstracts.render(name)
+    except KeyError:
+        return style_neon(logo)
+
+
 BUILDERS = {'glass': style_glass, 'neon': style_neon,
             'sticker': style_sticker, 'rim': style_rim,
-            'cute': style_cute, 'tech': style_tech, 'forest': style_forest}
+            'cute': style_cute, 'tech': style_tech, 'forest': style_forest,
+            'abstract': style_abstract}
 
 # ---------- 生成整包 ----------
 def _source_pack(prefer=('纯logo版', '标准版')):
@@ -432,7 +443,10 @@ def build_library(style, source_pack=None, log=None, overwrite=False):
     for name, ico in sorted(src_icons.items()):
         try:
             logo = _load_logo(ico)
-            out = builder(logo)
+            if style == 'abstract':
+                out = builder(logo, name)      # 抽象风按图标名取图形
+            else:
+                out = builder(logo)
             core.save_icon(out, dest, name)
             packs.add_item_to_meta(pack_name, {'name': name, 'label': name,
                                                'style': style, 'from': source_pack})

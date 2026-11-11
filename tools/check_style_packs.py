@@ -13,7 +13,7 @@ from PIL import Image                                # noqa: E402
 
 from iconskin import packs, targets as T              # noqa: E402
 
-PACKS = ('图标库·可爱', '图标库·科技', '图标库·森林')
+PACKS = ('图标库·可爱', '图标库·科技', '图标库·森林', '图标库·抽象')
 OK, FAIL = [], []
 
 
