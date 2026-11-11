@@ -926,7 +926,7 @@ class MainWindow(QtWidgets.QMainWindow):
             act = menu.addAction('%s —— %s' % (name, desc))
             actions[act] = [key]
         menu.addSeparator()
-        all_act = menu.addAction('全部生成（三套一起）')
+        all_act = menu.addAction('全部生成（%d 套一起）' % len(libs.STYLES))
         actions[all_act] = [k for k, _n, _d in libs.STYLES]
         chosen = menu.exec(self.btn_lib.mapToGlobal(
             QtCore.QPoint(0, self.btn_lib.height())))

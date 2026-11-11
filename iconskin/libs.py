@@ -21,6 +21,9 @@ STYLES = [
     ('neon', '图标库·霓虹', '透明底 + 标志发光'),
     ('sticker', '图标库·白卡', '白色圆角贴纸 + 原色标志'),
     ('rim', '图标库·描边', '白色圆角卡 + 主色描边'),
+    ('cute', '图标库·可爱', '奶油粉彩圆角卡 + 圆润描边'),
+    ('tech', '图标库·科技', '深空蓝底 + 青蓝网格与角标'),
+    ('forest', '图标库·森林', '墨绿渐层 + 藤叶暗纹'),
 ]
 
 
@@ -225,9 +228,161 @@ def style_rim(logo):
     return canvas
 
 
-BUILDERS = {'glass': style_glass, 'neon': style_neon,
-            'sticker': style_sticker, 'rim': style_rim}
+# ---------- 新增三套：可爱 / 科技 / 森林 ----------
+def _mix(c1, c2, t):
+    return tuple(int(c1[i] * (1 - t) + c2[i] * t) for i in range(3))
 
+
+def _vgradient(size, top, bottom):
+    grad = Image.new('RGBA', size)
+    px = grad.load()
+    h = size[1]
+    for y in range(h):
+        t = y / max(1, h - 1)
+        c = _mix(top, bottom, t)
+        for x in range(size[0]):
+            px[x, y] = c + (255,)
+    return grad
+
+
+def _dye(img, top, bottom):
+    """把单色剪影按竖直渐变染色（保留原 alpha）"""
+    grad = _vgradient(img.size, top, bottom)
+    grad.putalpha(img.getchannel('A'))
+    return grad
+
+
+def style_cute(logo):
+    """糖果粉 + 蜜桃圆角卡：固定配色，标志用深梅色，讨喜又统一"""
+    if _opaque_ratio(logo) > 0.72:
+        return _rounded_icon(logo)
+    pastel_top = (255, 214, 226)
+    pastel_bottom = (255, 233, 211)
+    inset, radius = 8, 62
+    canvas = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+    mask = Image.new('L', (SIZE, SIZE), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        [inset, inset, SIZE - inset, SIZE - inset], radius=radius, fill=255)
+    card = _vgradient((SIZE, SIZE), pastel_top, pastel_bottom)
+    card.putalpha(mask)
+    canvas.alpha_composite(card)
+
+    # 内圈白边 + 顶部柔光
+    d = ImageDraw.Draw(canvas)
+    d.rounded_rectangle([inset + 3, inset + 3, SIZE - inset - 3, SIZE - inset - 3],
+                        radius=radius - 3, outline=(255, 255, 255, 150), width=5)
+    hi = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+    ImageDraw.Draw(hi).ellipse([inset - 10, inset - 56, SIZE - inset + 10, inset + 66],
+                               fill=(255, 255, 255, 90))
+    hi = hi.filter(ImageFilter.GaussianBlur(20))
+    hi.putalpha(Image.composite(hi.getchannel('A'), Image.new('L', (SIZE, SIZE), 0), mask))
+    canvas.alpha_composite(hi)
+
+    # 标志换成深梅色 + 白描边，粉底上清楚又柔和
+    big = _fit(logo, int(SIZE * 0.62))
+    big = _dye(big, (108, 58, 92), (158, 84, 108))
+    big = _add_outline(big, (255, 255, 255, 240), 2)
+    layer = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+    layer.alpha_composite(big, ((SIZE - big.width) // 2, (SIZE - big.height) // 2))
+    layer = _shadow(layer, (0, 3), 6, 0.22)
+    canvas.alpha_composite(layer)
+
+    # 右下角三颗小圆点，加一点可爱的小气息
+    d = ImageDraw.Draw(canvas)
+    for i, (dx, dy, r) in enumerate(((0, 0, 4), (12, 6, 3), (24, 13, 2))):
+        d.ellipse([SIZE - 42 + dx, SIZE - 40 + dy, SIZE - 42 + dx + r * 2,
+                   SIZE - 40 + dy + r * 2], fill=(255, 255, 255, 120))
+    return canvas
+
+
+def style_tech(logo):
+    """深空蓝底板 + 青蓝网格角标 + 冷色发光标志"""
+    color = dominant_color(logo)
+    inset, radius = 9, 44
+    canvas = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+    mask = Image.new('L', (SIZE, SIZE), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        [inset, inset, SIZE - inset, SIZE - inset], radius=radius, fill=255)
+    card = _vgradient((SIZE, SIZE), (18, 30, 54), (8, 13, 26))
+    card.putalpha(mask)
+    canvas.alpha_composite(card)
+
+    # 网格
+    grid = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(grid)
+    step = 30
+    for x in range(inset, SIZE - inset, step):
+        gd.line([(x, inset), (x, SIZE - inset)], fill=(90, 200, 255, 26), width=1)
+    for y in range(inset, SIZE - inset, step):
+        gd.line([(inset, y), (SIZE - inset, y)], fill=(90, 200, 255, 26), width=1)
+    grid.putalpha(Image.composite(grid.getchannel('A'), Image.new('L', (SIZE, SIZE), 0), mask))
+    canvas.alpha_composite(grid)
+
+    # 四角括号
+    d = ImageDraw.Draw(canvas)
+    arm, off, col = 26, inset + 14, (86, 234, 255, 210)
+    for cx, cy, sx, sy in ((off, off, 1, 1), (SIZE - off, off, -1, 1),
+                           (off, SIZE - off, 1, -1), (SIZE - off, SIZE - off, -1, -1)):
+        d.line([(cx, cy), (cx + arm * sx, cy)], fill=col, width=3)
+        d.line([(cx, cy), (cx, cy + arm * sy)], fill=col, width=3)
+
+    big = _fit(logo, int(SIZE * 0.60))
+    big = _dye(big, (140, 250, 255), _mix(color, (60, 120, 255), 0.55))
+    layer = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+    layer.alpha_composite(big, ((SIZE - big.width) // 2, (SIZE - big.height) // 2))
+    canvas.alpha_composite(layer)
+    for blur, alpha in ((12, 130), (22, 80)):
+        glow = layer.filter(ImageFilter.GaussianBlur(blur))
+        glow.putalpha(glow.getchannel('A').point(lambda v: int(v * alpha / 255)))
+        canvas.alpha_composite(glow)
+    canvas.alpha_composite(layer)
+    return canvas
+
+
+def style_forest(logo):
+    """墨绿渐层 + 藤叶暗纹 + 米绿标志"""
+    color = dominant_color(logo)
+    inset, radius = 10, 46
+    canvas = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+    mask = Image.new('L', (SIZE, SIZE), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        [inset, inset, SIZE - inset, SIZE - inset], radius=radius, fill=255)
+    deep = _mix(_mix(color, (44, 104, 66), 0.68), (28, 62, 44), 0.18)
+    card = _vgradient((SIZE, SIZE), _tint(deep, 1.42), _tint(deep, 0.86))
+    card.putalpha(mask)
+    canvas.alpha_composite(card)
+
+    # 藤叶暗纹：几片旋转的椭圆叶 + 一条藤线
+    leaf = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(leaf)
+    for (cx, cy, rx, ry, ang) in ((196, 52, 40, 18, -28), (168, 96, 30, 13, 14),
+                                  (48, 190, 34, 15, 22), (86, 216, 26, 11, -10)):
+        box = (cx - rx, cy - ry, cx + rx, cy + ry)
+        piece = Image.new('RGBA', (rx * 2 + 4, ry * 2 + 4), (0, 0, 0, 0))
+        ImageDraw.Draw(piece).ellipse([2, 2, rx * 2, ry * 2], fill=(150, 214, 150, 62))
+        piece = piece.rotate(ang, expand=False, resample=Image.BICUBIC)
+        leaf.alpha_composite(piece, (cx - rx - 2, cy - ry - 2))
+    ld.line([(200, 40), (150, 120), (104, 190)], fill=(150, 214, 150, 44), width=3)
+    leaf.putalpha(Image.composite(leaf.getchannel('A'), Image.new('L', (SIZE, SIZE), 0), mask))
+    canvas.alpha_composite(leaf)
+
+    d = ImageDraw.Draw(canvas)
+    d.rounded_rectangle([inset + 4, inset + 4, SIZE - inset - 4, SIZE - inset - 4],
+                        radius=radius - 4, outline=(190, 226, 170, 90), width=3)
+
+    big = _fit(logo, int(SIZE * 0.60))
+    big = _dye(big, (255, 255, 246), (212, 236, 194))
+    big = _add_outline(big, (16, 42, 30, 200), 2)
+    layer = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+    layer.alpha_composite(big, ((SIZE - big.width) // 2, (SIZE - big.height) // 2))
+    layer = _shadow(layer, (0, 4), 8, 0.30)
+    canvas.alpha_composite(layer)
+    return canvas
+
+
+BUILDERS = {'glass': style_glass, 'neon': style_neon,
+            'sticker': style_sticker, 'rim': style_rim,
+            'cute': style_cute, 'tech': style_tech, 'forest': style_forest}
 
 # ---------- 生成整包 ----------
 def _source_pack(prefer=('纯logo版', '标准版')):
