@@ -234,6 +234,105 @@ def read_dock_icon(target):
         key.Close()
 
 
+# ---------- 回收站：Nexus 停靠栏认的是主题位图，不是 IconPath ----------
+# 实测：1IconPath10 写进去 Nexus 也不理，停靠栏那只桶画的是当前主题里的
+# WsTrashES.png（空）/ WsTrashFS.png（满）。所以要换主题位图。
+TRASH_KEY = r'Software\WinSTEP2000\NeXuS'
+TRASH_BITMAPS = ('WsTrashES.png', 'WsTrashFS.png')
+_TRASH_FALLBACK = r'C:\ProgramData\WinStep\Themes\Aero LowRes'
+
+
+def theme_trash_dir():
+    """当前 Nexus 主题里回收站位图所在目录；找不到返回 ''"""
+    try:
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, TRASH_KEY)
+        try:
+            for name in ('TrashBitmapFolder', 'BitmapsFolder'):
+                try:
+                    val = (winreg.QueryValueEx(key, name)[0] or '').rstrip('\\/')
+                except OSError:
+                    continue
+                if val and os.path.exists(os.path.join(val, TRASH_BITMAPS[0])):
+                    return val
+        finally:
+            key.Close()
+    except OSError:
+        pass
+    if os.path.exists(os.path.join(_TRASH_FALLBACK, TRASH_BITMAPS[0])):
+        return _TRASH_FALLBACK
+    return ''
+
+
+def _trash_keep_dir():
+    """原图备份 + 「哪张 png 生效中」的标记放在 backups/_theme/<主题名>/"""
+    folder = theme_trash_dir()
+    if not folder:
+        return ''
+    from . import packs                       # 局部导入：避免和 packs 循环引用
+    keep = os.path.join(packs.backups_dir(), '_theme', os.path.basename(folder))
+    os.makedirs(keep, exist_ok=True)
+    return keep
+
+
+def theme_trash_source():
+    """停靠栏回收站现在用的是哪张 png（没换过返回 ''）"""
+    keep = _trash_keep_dir()
+    if not keep:
+        return ''
+    try:
+        with open(os.path.join(keep, 'applied.json'), 'r', encoding='utf-8') as fh:
+            return json.load(fh).get('source', '') or ''
+    except (OSError, ValueError):
+        return ''
+
+
+def write_theme_trash(png_path):
+    """把回收站位图换成 png（原图只在第一次备份，之后不再覆盖备份）"""
+    from PIL import Image
+    folder = theme_trash_dir()
+    keep = _trash_keep_dir()
+    if not folder or not keep or not png_path or not os.path.exists(png_path):
+        return False
+    try:
+        with Image.open(os.path.join(folder, TRASH_BITMAPS[0])) as ref:
+            size = ref.size
+        with Image.open(png_path) as im:
+            img = im.convert('RGBA')
+            if img.size != size:
+                img = img.resize(size, Image.LANCZOS)
+        for name in TRASH_BITMAPS:
+            cur = os.path.join(folder, name)
+            bak = os.path.join(keep, name)
+            if os.path.exists(cur) and not os.path.exists(bak):
+                shutil.copy2(cur, bak)
+            img.save(cur)
+        with open(os.path.join(keep, 'applied.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'source': png_path, 'theme': os.path.basename(folder),
+                       'time': time.strftime('%Y%m%d-%H%M%S')}, fh, ensure_ascii=False)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def restore_theme_trash():
+    """把回收站位图还原成第一次备份的那张原图"""
+    folder = theme_trash_dir()
+    keep = _trash_keep_dir()
+    if not folder or not keep:
+        return False
+    restored = False
+    for name in TRASH_BITMAPS:
+        bak = os.path.join(keep, name)
+        if os.path.exists(bak):
+            shutil.copy2(bak, os.path.join(folder, name))
+            restored = True
+    try:
+        os.remove(os.path.join(keep, 'applied.json'))
+    except OSError:
+        pass
+    return restored
+
+
 # ---------- 桌面快捷方式 ----------
 def load_desktop_targets(desktop_dirs=None):
     if desktop_dirs is None:

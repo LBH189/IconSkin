@@ -77,6 +77,49 @@ def main():
                   got)
             check('%s 图标文件存在' % t.label, os.path.exists(want), want)
             check('%s 回读一致' % t.label, T.read_dock_icon(t) == want)
+            if t.extra.get('system') == 'recycle':
+                # 停靠栏那只桶画的是主题位图，注册表不算数，得验证位图真换上了
+                folder = T.theme_trash_dir()
+                check('找到 Nexus 主题目录', bool(folder), folder)
+                if folder:
+                    before = {}
+                    for name in T.TRASH_BITMAPS:
+                        fp = os.path.join(folder, name)
+                        before[fp] = open(fp, 'rb').read() if os.path.exists(fp) else b''
+                    png = os.path.splitext(want)[0] + '.png'
+                    wrote = T.write_theme_trash(png)
+                    after = {}
+                    for fp in before:
+                        after[fp] = open(fp, 'rb').read() if os.path.exists(fp) else b''
+                    # 现有位图可能已经是这张 png 了，所以不比「变没变」，
+                    # 比「现在的内容是不是就等于这张 png 画出来的」
+                    from PIL import Image
+                    import io
+                    with Image.open(os.path.join(folder, T.TRASH_BITMAPS[0])) as ref:
+                        size = ref.size
+                    buf = io.BytesIO()
+                    with Image.open(png) as im:
+                        img = im.convert('RGBA')
+                        if img.size != size:
+                            img = img.resize(size, Image.LANCZOS)
+                        img.save(buf, format='PNG')
+                    expect = buf.getvalue()
+                    check('回收站 主题位图已写入', wrote)
+                    check('回收站 位图内容就是这张 png',
+                          all(after[fp] == expect for fp in after))
+                    check('回收站 标记记下了生效的 png',
+                          os.path.normcase(T.theme_trash_source()) == os.path.normcase(png),
+                          T.theme_trash_source())
+                    for fp, data in before.items():
+                        if data:
+                            open(fp, 'wb').write(data)
+                    try:
+                        os.remove(os.path.join(T._trash_keep_dir(), 'applied.json'))
+                    except OSError:
+                        pass
+                    check('回收站 位图已还原成跑之前的样子',
+                          all((open(fp, 'rb').read() if os.path.exists(fp) else b'') == data
+                              for fp, data in before.items()))
     finally:
         for n, (state, value) in saved.items():
             if state == 'exists':

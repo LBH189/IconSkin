@@ -81,6 +81,14 @@ def apply_pack(pack_name, items, only_keys=None, log=None, restart=True, backup_
         t.status = '已应用'
         t.applied = True
         log('停靠栏 · %s → %s' % (t.label, os.path.basename(ico)))
+        # 回收站例外：Nexus 不看 IconPath，画的是主题里的 WsTrashES/FS.png
+        if t.extra.get('system') == 'recycle':
+            png = os.path.splitext(ico)[0] + '.png'
+            if os.path.exists(png) and T.write_theme_trash(png):
+                log('停靠栏 · 回收站 → 主题位图 %s（%s）'
+                    % (os.path.basename(png), os.path.basename(T.theme_trash_dir())))
+            else:
+                log('[警告] 回收站的主题位图没写进去，停靠栏仍会显示旧桶')
 
     # 写完回读一遍：注册表里没落住就当场报出来，别让 UI 装作成功
     unverified = []
@@ -179,6 +187,11 @@ def revert_one(target, log=None, restart=False):
         back = T.read_dock_icon(target)
         if os.path.normcase(back or '') != os.path.normcase(old or ''):
             raise RuntimeError('注册表回读不一致（回读为「%s」）' % back)
+        if target.extra.get('system') == 'recycle':
+            if T.restore_theme_trash():
+                log('[还原] 回收站的主题位图已换回原图')
+            else:
+                log('[还原] 没找到回收站原图备份，主题位图没动')
         target.applied = False
         if restart and target.status != '未处理':
             T.restart_nexus()
@@ -206,6 +219,8 @@ def revert(items, log=None):
     T.run_ps('Stop-Process -Name Nexus -Force -ErrorAction SilentlyContinue')
     time.sleep(2)
     packs.restore(path, items, T.write_dock_icon, T.write_lnk_icons)
+    if any(t.extra.get('system') == 'recycle' for t in items):
+        T.restore_theme_trash()
     T.restart_nexus()
     log('已还原')
     return path
