@@ -1,0 +1,75 @@
+{
+  "name": "纯logo版",
+  "variant": "logo",
+  "created": "2026-11-11",
+  "items": [
+    {
+      "name": "DeepSeek",
+      "exe": ""
+    },
+    {
+      "name": "DownKyi",
+      "exe": "D:\\DownKyi-1.5.9\\DownKyi.exe"
+    },
+    {
+      "name": "Edge",
+      "exe": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+    },
+    {
+      "name": "Nexus",
+      "exe": "D:\\Winstep\\Nexus.exe"
+    },
+    {
+      "name": "QQ",
+      "exe": "D:\\QQ.exe"
+    },
+    {
+      "name": "Steam",
+      "exe": "D:\\steam\\steam.exe"
+    },
+    {
+      "name": "UU远程",
+      "exe": "D:\\UU远程\\GameViewer\\GameViewer.exe"
+    },
+    {
+      "name": "VS Code",
+      "exe": "D:\\Microsoft VS Code\\Code.exe"
+    },
+    {
+      "name": "WPS",
+      "exe": "D:\\WPS Office\\ksolaunch.exe"
+    },
+    {
+      "name": "WeGame",
+      "exe": "D:\\Program Files (x86)\\WeGame\\wegame.exe"
+    },
+    {
+      "name": "WorkBuddy",
+      "exe": "D:\\Users\\DELL\\Downloads\\WorkBuddy\\WorkBuddy.exe"
+    },
+    {
+      "name": "剪映",
+      "exe": "D:\\Jianying6.3\\Jianying_Pro\\JianyingPro.exe"
+    },
+    {
+      "name": "图吧工具箱",
+      "exe": "D:\\图吧工具箱202608\\图吧工具箱2026.exe"
+    },
+    {
+      "name": "夸克",
+      "exe": "D:\\Quark\\quark.exe"
+    },
+    {
+      "name": "微信",
+      "exe": "D:\\Program Files\\Tencent\\Weixin\\Weixin.exe"
+    },
+    {
+      "name": "汽水音乐",
+      "exe": "E:\\新建文件夹\\Soda Music\\SodaMusicLauncher.exe"
+    },
+    {
+      "name": "豆包",
+      "exe": "D:\\Doubao\\Doubao.exe"
+    }
+  ]
+}

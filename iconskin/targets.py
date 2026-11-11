@@ -1,0 +1,521 @@
+# -*- coding: utf-8 -*-
+"""目标扫描：Nexus 停靠栏项目、桌面快捷方式。"""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import winreg
+
+DOCK_KEY = r'Software\WinSTEP2000\NeXuS\Docks'
+
+
+class Target:
+    """一个可替换图标的条目"""
+
+    def __init__(self, key, label, kind, path='', icon_name=None, extra=None):
+        self.key = key              # 唯一标识：dock:1:3 / lnk:D:\ps\豆包.lnk
+        self.label = label          # 显示名
+        self.kind = kind            # 'dock' / 'desktop'
+        self.path = path            # exe 或 lnk 路径（用来取原图标）
+        self.icon_name = icon_name or label
+        self.extra = extra or {}    # dock 序号等
+        self.status = '未处理'
+        self.applied = False        # 本次运行里是否已经写进系统（用于三态显示）
+        self.writable = True        # 桌面快捷方式是否可写（扫描时探测）
+
+    def __repr__(self):
+        return '<%s %s>' % (self.kind, self.label)
+
+
+# ---------- PowerShell 辅助 ----------
+_PS_EXE = None
+
+
+def _ps_exe():
+    """定位 powershell.exe：PATH 里找不到时退回 System32 固定路径。
+
+    有的机器 / 精简系统 PATH 里没有 System32，直接 subprocess 传 'powershell'
+    会抛 FileNotFoundError，这里先解析成绝对路径。
+    """
+    global _PS_EXE
+    if _PS_EXE:
+        return _PS_EXE
+    cand = shutil.which('powershell') or shutil.which('powershell.exe')
+    if not cand:
+        for env in ('SystemRoot', 'windir'):
+            root = os.environ.get(env)
+            if root:
+                p = os.path.join(root, r'System32\WindowsPowerShell\v1.0\powershell.exe')
+                if os.path.exists(p):
+                    cand = p
+                    break
+    _PS_EXE = cand or 'powershell'
+    return _PS_EXE
+
+
+def run_ps(script, timeout=30):
+    """执行 PowerShell 脚本，返回 stdout（编码自适应）
+
+    脚本要存成带 BOM 的 UTF-8：PowerShell 5.1 读无 BOM 的 .ps1 会把中文变成乱码，
+    含中文路径的脚本会静默失效。
+    """
+    tmp = tempfile.NamedTemporaryFile('w', suffix='.ps1', delete=False, encoding='utf-8-sig')
+    tmp.write(script)
+    tmp.close()
+    out = tempfile.NamedTemporaryFile('wb', suffix='.txt', delete=False)
+    out.close()
+    cmd = [_ps_exe(), '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmp.name]
+    try:
+        with open(out.name, 'wb') as fh:
+            subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=timeout,
+                           creationflags=0x08000000)
+        with open(out.name, 'rb') as fh:
+            raw = fh.read()
+        return _decode(raw)
+    finally:
+        for p in (tmp.name, out.name):
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+
+
+def _decode(raw):
+    if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        return raw.decode('utf-16', 'replace')
+    for enc in ('utf-8', 'gbk', 'utf-16'):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode('utf-8', 'replace')
+
+
+# ---------- 快捷方式解析 ----------
+_LNK_CACHE = {}
+
+
+def resolve_lnk(path):
+    """把 .lnk 解析成它真正指向的程序；解析不到就原样返回"""
+    if not path or not path.lower().endswith('.lnk'):
+        return path
+    if path in _LNK_CACHE:
+        return _LNK_CACHE[path]
+    data_file = os.path.join(os.environ.get('TEMP', tempfile.gettempdir()),
+                             'iconskin_resolve.json')
+    out_file = os.path.join(os.environ.get('TEMP', tempfile.gettempdir()),
+                            'iconskin_resolve.txt')
+    with open(data_file, 'w', encoding='utf-8') as fh:
+        json.dump({'file': path}, fh, ensure_ascii=False)
+    script = '''
+$j = Get-Content -LiteralPath '{0}' -Raw -Encoding UTF8 | ConvertFrom-Json
+$f = $j.file
+$t = ''
+if (Test-Path -LiteralPath $f) {{
+  $sh = New-Object -ComObject WScript.Shell
+  $s = $sh.CreateShortcut($f)
+  if ($s.TargetPath) {{ $t = $s.TargetPath }}
+}}
+Set-Content -LiteralPath '{1}' -Value $t -Encoding UTF8
+'''.format(data_file, out_file)
+    target = ''
+    try:
+        run_ps(script)
+        if os.path.exists(out_file):
+            with open(out_file, 'r', encoding='utf-8-sig', errors='replace') as fh:
+                target = fh.read().strip()
+    except Exception:
+        target = ''
+    finally:
+        for f in (out_file, data_file):
+            try:
+                os.unlink(f)
+            except OSError:
+                pass
+    if target and os.path.exists(target):
+        _LNK_CACHE[path] = target
+        return target
+    _LNK_CACHE[path] = path
+    return path
+
+
+def icon_source(path):
+    """取图标时该读哪个文件：快捷方式先解析成目标 exe"""
+    return resolve_lnk(path)
+
+
+def exe_key(target):
+    """同一个程序在停靠栏和桌面上的入口，归一到同一个 key"""
+    src = icon_source(target.path) if target.path else ''
+    if not src or not os.path.exists(src):
+        return ''
+    return os.path.normcase(os.path.normpath(src))
+
+
+def link_groups(targets):
+    """{exe 归一路径: [Target, ...]}，把停靠栏项和桌面快捷方式按程序路径自动对上"""
+    groups = {}
+    for t in targets:
+        k = exe_key(t)
+        if k:
+            groups.setdefault(k, []).append(t)
+    return groups
+
+
+def linked_keys(targets):
+    """同一个程序有多个入口的 key 集合"""
+    groups = link_groups(targets)
+    return {k for k, items in groups.items() if len(items) > 1}
+
+
+# ---------- Nexus 停靠栏 ----------
+def load_dock_targets():
+    items = []
+    try:
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, DOCK_KEY)
+    except OSError:
+        return items
+
+    def gv(name, default=None):
+        try:
+            return winreg.QueryValueEx(key, name)[0]
+        except OSError:
+            return default
+
+    docks = gv('NoDocks', 1) or 1
+    for d in range(1, int(docks) + 1):
+        n = gv('DockNoItems%d' % d, 0) or 0
+        empty_run = 0
+        for i in range(int(n) + 4):
+            label = gv('%dLabel%d' % (d, i))
+            if label is None:
+                empty_run += 1
+                if empty_run > 2:
+                    break
+                continue
+            empty_run = 0
+            path = gv('%dPath%d' % (d, i), '') or ''
+            icon = gv('%dIconPath%d' % (d, i), '') or ''
+            icon_name = gv('%dIconName%d' % (d, i), '') or ''
+            # 系统项（开始菜单 / 回收站）也收进来，图标来自图标包，不读 exe
+            system = ''
+            label_plain = label.strip()
+            if label_plain in ('开始菜单', 'Start Menu'):
+                system = 'start'
+            elif label_plain in ('回收站', 'Recycle Bin'):
+                system = 'recycle'
+            extra = {'dock': d, 'index': i, 'current': icon, 'system': system}
+            items.append(Target('dock:%d:%d' % (d, i), label, 'dock', path,
+                                icon_name or label, extra))
+    key.Close()
+    return items
+
+
+def write_dock_icon(target, ico_path):
+    d, i = target.extra['dock'], target.extra['index']
+    key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, DOCK_KEY, 0, winreg.KEY_SET_VALUE)
+    try:
+        winreg.SetValueEx(key, '%dIconPath%d' % (d, i), 0, winreg.REG_SZ, ico_path)
+    finally:
+        key.Close()
+
+
+def read_dock_icon(target):
+    d, i = target.extra['dock'], target.extra['index']
+    key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, DOCK_KEY, 0, winreg.KEY_READ)
+    try:
+        try:
+            return winreg.QueryValueEx(key, '%dIconPath%d' % (d, i))[0]
+        except OSError:
+            return ''
+    finally:
+        key.Close()
+
+
+# ---------- 桌面快捷方式 ----------
+def load_desktop_targets(desktop_dirs=None):
+    if desktop_dirs is None:
+        desktop_dirs = []
+        for env, sub in (('USERPROFILE', 'Desktop'), ('PUBLIC', 'Desktop')):
+            base = os.environ.get(env)
+            if base:
+                desktop_dirs.append(os.path.join(base, sub))
+        # 用户把桌面搬到了 D:\ps 的情况
+        for extra in (r'D:\ps',):
+            if os.path.isdir(extra):
+                desktop_dirs.append(extra)
+
+    dirs = [d for d in dict.fromkeys(desktop_dirs) if os.path.isdir(d)]
+    if not dirs:
+        return []
+    dirs_json = json.dumps(dirs, ensure_ascii=False)
+    script = '''
+$dirs = @(%s)
+$sh = New-Object -ComObject WScript.Shell
+$out = @()
+foreach ($d in $dirs) {
+  Get-ChildItem -LiteralPath $d -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {
+    try {
+      $s = $sh.CreateShortcut($_.FullName)
+      $out += [pscustomobject]@{
+        name = $_.BaseName
+        file = $_.FullName
+        target = $s.TargetPath
+        icon = $s.IconLocation
+      }
+    } catch {}
+  }
+}
+$json = $out | ConvertTo-Json -Depth 4
+$enc = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($env:TEMP + '\\iconskin_desktop.json', $json, $enc)
+Write-Output 'ok'
+''' % ','.join("'%s'" % d.replace("'", "''") for d in dirs)
+    run_ps(script)
+
+    path = os.path.join(os.environ.get('TEMP', tempfile.gettempdir()), 'iconskin_desktop.json')
+    if not os.path.exists(path):
+        return []
+    try:
+        with open(path, 'r', encoding='utf-8') as fh:
+            raw = json.load(fh)
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    if isinstance(raw, dict):
+        raw = [raw]
+
+    items = []
+    for r in raw:
+        target = (r.get('target') or '').strip()
+        if not target.lower().endswith(('.exe', '.dll', '.msi')) and not os.path.exists(target):
+            # 网址 .url / 商店应用等，取不到 exe 图标，仍然列出来（可以给包里的同名图标）
+            pass
+        items.append(Target('lnk:%s' % r['file'], r['name'], 'desktop', target, r['name'],
+                            {'file': r['file'], 'current': r.get('icon', '')}))
+    return items
+
+
+def lnk_writable(path):
+    """这个快捷方式能不能被当前权限改写（公共桌面的常需要管理员）"""
+    try:
+        with open(path, 'r+b'):
+            return True
+    except OSError:
+        return False
+
+
+def read_lnk_icon(path):
+    """回读快捷方式的 IconLocation（写完核对用）"""
+    q = path.replace("'", "''")
+    out = run_ps("$sh = New-Object -ComObject WScript.Shell\n"
+                 "$s = $sh.CreateShortcut('%s')\n"
+                 "Write-Output $s.IconLocation" % q)
+    return out.strip().splitlines()[-1].strip() if out.strip() else ''
+
+
+def _parse_lnk_results(out):
+    ok, failed = [], []
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith('OK|'):
+            ok.append(line[3:])
+        elif line.startswith('FAIL|'):
+            parts = line.split('|', 2)
+            if len(parts) == 3:
+                failed.append((parts[1], parts[2].strip()))
+            else:
+                failed.append((parts[1], '写入失败'))
+    return {'ok': ok, 'failed': failed}
+
+
+_SHELL_SCRIPT = r'''
+$ErrorActionPreference = 'Stop'
+$code = @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+[ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+public class ShellLinkCoClass { }
+
+[ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
+public interface IShellLinkW
+{
+    void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cch, IntPtr pfd, uint fFlags);
+    void GetIDList(out IntPtr ppidl);
+    void SetIDList(IntPtr pidl);
+    void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cch);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+    void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cch);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+    void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cch);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+    void GetHotkey(out short pwHotkey);
+    void SetHotkey(short wHotkey);
+    void GetShowCmd(out int piShowCmd);
+    void SetShowCmd(int iShowCmd);
+    void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cch, out int piIcon);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, uint dwReserved);
+    void Resolve(IntPtr hwnd, uint fFlags);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+}
+
+[ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("0000010b-0000-0000-C000-000000000046")]
+public interface IPersistFile
+{
+    void GetClassID(out Guid pClassID);
+    [PreserveSig] int IsDirty();
+    void Load([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, uint dwMode);
+    void Save([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, [MarshalAs(UnmanagedType.Bool)] bool fRemember);
+    void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string pszFileName);
+    void GetCurFile(out IntPtr ppszFileName);
+}
+
+public static class LnkIcon
+{
+    public static void Set(string file, string iconPath, int iconIndex)
+    {
+        IShellLinkW link = (IShellLinkW)new ShellLinkCoClass();
+        IPersistFile pf = (IPersistFile)link;
+        pf.Load(file, 0);
+        if (iconPath == null || iconPath.Length == 0)
+        {
+            StringBuilder t = new StringBuilder(520);
+            link.GetPath(t, t.Capacity, IntPtr.Zero, 0);
+            iconPath = t.ToString();
+            iconIndex = 0;
+        }
+        link.SetIconLocation(iconPath, iconIndex);
+        pf.Save(file, true);
+    }
+}
+'@
+Add-Type -TypeDefinition $code -Language CSharp
+$items = Get-Content -LiteralPath '__DATAFILE__' -Raw -Encoding UTF8 | ConvertFrom-Json
+foreach ($it in $items) {
+  if (-not (Test-Path -LiteralPath $it.file)) { Write-Output ("FAIL|" + $it.file + "|文件不存在"); continue }
+  $p = [string]$it.icon
+  $i = 0
+  if ($p) {
+    $k = $p.LastIndexOf(',')
+    if ($k -gt 0) { $i = [int]$p.Substring($k + 1); $p = $p.Substring(0, $k) }
+  }
+  try {
+    [LnkIcon]::Set($it.file, $p, $i)
+    Write-Output ("OK|" + $it.file)
+  } catch {
+    Write-Output ("FAIL|" + $it.file + "|" + $_.Exception.GetType().Name + " " + $_.Exception.Message.Replace("`r`n", " "))
+  }
+}
+'''
+
+_WSCRIPT_SCRIPT = '''
+$items = Get-Content -LiteralPath '__DATAFILE__' -Raw -Encoding UTF8 | ConvertFrom-Json
+$sh = New-Object -ComObject WScript.Shell
+foreach ($it in $items) {
+  if (-not (Test-Path -LiteralPath $it.file)) { Write-Output ("FAIL|" + $it.file + "|文件不存在"); continue }
+  try {
+    $s = $sh.CreateShortcut($it.file)
+    $s.IconLocation = $it.icon
+    $s.Save()
+    Write-Output ("OK|" + $it.file)
+  } catch {
+    Write-Output ("FAIL|" + $it.file + "|" + $_.Exception.GetType().Name + " " + $_.Exception.Message.Replace("`r`n", " "))
+  }
+}
+'''
+
+
+def _lnk_json(pairs):
+    data_file = os.path.join(os.environ.get('TEMP', tempfile.gettempdir()), 'iconskin_lnk.json')
+    with open(data_file, 'w', encoding='utf-8') as fh:
+        json.dump([{'file': f, 'icon': i} for f, i in pairs], fh, ensure_ascii=False)
+    return data_file
+
+
+def write_lnk_icons(pairs):
+    """pairs: [(lnk_path, icon_location), ...]，icon_location 形如 'D:\\a.ico,0'
+
+    走 Shell 的 IShellLink + IPersistFile：先读原快捷方式、只改 IconLocation 再保存，
+    这样 Arguments / WorkingDirectory / AppUserModelID 这些不会被 WScript 抹掉。
+    环境里没有 C# 编译器时退回到 WScript.Shell 老路。
+    返回 {'ok': [file...], 'failed': [(file, 原因)...]}。
+    """
+    if not pairs:
+        return {'ok': [], 'failed': []}
+    data_file = _lnk_json(pairs)
+    res = None
+    try:
+        res = _parse_lnk_results(run_ps(_SHELL_SCRIPT.replace('__DATAFILE__', data_file)))
+    except Exception:      # noqa: BLE001
+        res = None
+    if not res or (not res['ok'] and not res['failed']):
+        res = _parse_lnk_results(run_ps(_WSCRIPT_SCRIPT.replace('__DATAFILE__', data_file)))
+    try:
+        os.unlink(data_file)
+    except OSError:
+        pass
+    return res
+
+
+# ---------- Nexus 进程 ----------
+def nexus_running():
+    out = run_ps("$p = Get-Process -Name Nexus -ErrorAction SilentlyContinue; "
+                 "if ($p) { $p.Id } else { '' }")
+    return out.strip() != ''
+
+
+def nexus_path():
+    out = run_ps("(Get-Process -Name Nexus -ErrorAction SilentlyContinue | "
+                 "Select-Object -First 1).Path")
+    p = out.strip().splitlines()
+    p = p[0].strip() if p else ''
+    if p and os.path.exists(p):
+        return p
+    for guess in (r'D:\Winstep\Nexus.exe', r'C:\Program Files\Winstep\Nexus.exe',
+                  r'C:\Program Files (x86)\Winstep\Nexus.exe'):
+        if os.path.exists(guess):
+            return guess
+    return ''
+
+
+def restart_nexus():
+    """重启 Nexus，返回新进程 PID；起不来返回 0"""
+    exe = nexus_path()
+    run_ps("Stop-Process -Name Nexus -Force -ErrorAction SilentlyContinue")
+    time.sleep(1)
+    if not exe:
+        return 0
+    try:
+        subprocess.Popen([exe], cwd=os.path.dirname(exe),
+                         creationflags=0x08000000, close_fds=True)
+    except OSError:
+        return 0
+    for _ in range(20):          # 最多等 10 秒确认真的起来了
+        time.sleep(0.5)
+        out = run_ps("(Get-Process -Name Nexus -ErrorAction SilentlyContinue | "
+                     "Select-Object -First 1).Id").strip()
+        pid = out.splitlines()[0].strip() if out.strip() else ''
+        if pid.isdigit():
+            return int(pid)
+    return 0
+
+
+def refresh_icon_cache():
+    try:
+        subprocess.Popen([os.path.join(os.environ.get('SystemRoot', r'C:\Windows'),
+                                      'System32', 'ie4uinit.exe'), '-show'],
+                         creationflags=0x08000000)
+    except OSError:
+        pass
+    try:
+        import ctypes
+        ctypes.windll.shell32.SHChangeNotify(0x8000000, 0, None, None)
+    except Exception:
+        pass

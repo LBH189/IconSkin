@@ -1,0 +1,211 @@
+# -*- coding: utf-8 -*-
+"""把图标包写到 Nexus 停靠栏和桌面快捷方式上。
+
+同一个程序在停靠栏和桌面上叫法常常不同（停靠栏叫「微信」，快捷方式叫「Weixin」），
+这里按 exe 路径自动对接：组里任意一个入口能匹配到包里的图标，整组共用同一张。
+"""
+import os
+import time
+
+from . import packs
+from . import targets as T
+
+
+def resolve_icon_for(target, icons, groups):
+    """先在包内按名字找，再按同一程序的其它入口换名字找"""
+    ico = packs.find_icon(icons, target.icon_name)
+    if ico:
+        return ico
+    key = T.exe_key(target)
+    for other in (groups.get(key) or []) if key else []:
+        if other is target:
+            continue
+        ico = packs.find_icon(icons, other.icon_name)
+        if ico:
+            return ico
+    return None
+
+
+def apply_pack(pack_name, items, only_keys=None, log=None, restart=True, backup_first=True,
+               linked_only=False):
+    """items: Target 列表；only_keys: 只处理这些 key（None=全部）
+    返回 {'applied': [...], 'missing': [...], 'backup': path}
+    """
+    log = log or (lambda msg: None)
+    icons = packs.pack_icons(pack_name)
+    if not icons:
+        raise RuntimeError('图标包「%s」是空的' % pack_name)
+
+    picked = [t for t in items if only_keys is None or t.key in only_keys]
+    groups = T.link_groups(items)
+    linked = 0
+    for key, members in groups.items():
+        if len(members) < 2:
+            continue
+        ico = None
+        for m in members:
+            ico = packs.find_icon(icons, m.icon_name)
+            if ico:
+                break
+        if not ico:
+            continue
+        linked += 1
+        log('[对接] %s：%s' % (os.path.basename(key), '、'.join(m.label for m in members)))
+
+    dock_pairs, lnk_pairs, missing = [], [], []
+
+    for t in picked:
+        ico = resolve_icon_for(t, icons, groups)
+        if not ico:
+            missing.append(t.label)
+            continue
+        if t.kind == 'dock':
+            dock_pairs.append((t, ico))
+        else:
+            f = t.extra.get('file', '')
+            if f:
+                lnk_pairs.append((f, ico + ',0'))
+
+    backup_path = ''
+    if backup_first:
+        backup_path = packs.backup(picked)
+        log('已备份原图标：%s' % os.path.basename(backup_path))
+
+    if dock_pairs and restart:
+        log('正在关闭 Nexus …')
+        T.run_ps('Stop-Process -Name Nexus -Force -ErrorAction SilentlyContinue')
+        time.sleep(2)
+
+    for t, ico in dock_pairs:
+        T.write_dock_icon(t, ico)
+        t.status = '已应用'
+        t.applied = True
+        log('停靠栏 · %s → %s' % (t.label, os.path.basename(ico)))
+
+    # 写完回读一遍：注册表里没落住就当场报出来，别让 UI 装作成功
+    unverified = []
+    for t, ico in dock_pairs:
+        back = T.read_dock_icon(t)
+        if os.path.normcase(back or '') != os.path.normcase(ico):
+            unverified.append(t.label)
+            log('[警告] %s 没写进注册表（回读为「%s」）' % (t.label, back))
+
+    lnk_failed = []
+    lnk_ok = 0
+    denied_labels = []
+    if lnk_pairs:
+        # 先分流：公共桌面上那些快捷方式普通权限写不了，提前讲清楚
+        allowed, blocked = [], []
+        for f, loc in lnk_pairs:
+            (allowed if T.lnk_writable(f) else blocked).append((f, loc))
+        if blocked:
+            denied_labels = [os.path.splitext(os.path.basename(f))[0] for f, _l in blocked]
+            log('[跳过] %d 个快捷方式在公共桌面，需要管理员权限：%s'
+                % (len(blocked), '、'.join(denied_labels[:8])))
+            for f, _l in blocked[:3]:
+                log('    一条：%s' % f)
+        lnk_pairs = allowed
+        if lnk_pairs:
+            wr = T.write_lnk_icons(lnk_pairs)
+            ok_files = wr.get('ok', [])
+            lnk_ok = len(ok_files)
+            lnk_failed = wr.get('failed', [])
+            log('桌面快捷方式 %d 个' % lnk_ok)
+            for f, why in lnk_failed[:8]:
+                log('[失败] %s：%s' % (os.path.basename(f), why))
+            if len(lnk_failed) > 8:
+                log('…另有 %d 个没写成' % (len(lnk_failed) - 8))
+            ok_set = {os.path.normcase(f) for f in ok_files}
+            for t in picked:
+                if (t.kind == 'desktop'
+                        and os.path.normcase(t.extra.get('file', '')) in ok_set):
+                    t.status = '已应用'
+                    t.applied = True
+
+
+    if dock_pairs and restart:
+        log('正在重启 Nexus …')
+        pid = T.restart_nexus()
+        if pid:
+            log('Nexus 已重启（PID %s）' % pid)
+        else:
+            log('[警告] Nexus 没能自动重启，请手动开一下，图标才会刷新')
+
+    T.refresh_icon_cache()
+    log('已刷新图标缓存')
+    if dock_pairs and not restart:
+        log('停靠栏已写入，但按你的选择没重启 Nexus：图标要等 Nexus 下次启动才刷新')
+
+    return {'applied': len(dock_pairs) + lnk_ok, 'missing': missing,
+            'backup': backup_path, 'dock': len(dock_pairs), 'lnk': lnk_ok,
+            'linked': linked, 'unverified': unverified,
+            'lnk_failed': lnk_failed,
+            'lnk_denied': len(denied_labels), 'lnk_denied_labels': denied_labels}
+
+
+def plan_apply(pack_name, items, only_keys=None):
+    """不写任何东西，先算出「这次会改哪些、哪些改不了」"""
+    icons = packs.pack_icons(pack_name)
+    groups = T.link_groups(items)
+    picked = [t for t in items if only_keys is None or t.key in only_keys]
+    dock, lnk, missing, blocked = [], [], [], []
+    for t in picked:
+        ico = resolve_icon_for(t, icons, groups)
+        if not ico:
+            missing.append(t.label)
+            continue
+        base = os.path.basename(ico)
+        if t.kind == 'dock':
+            dock.append('%s  ←  %s' % (t.label, base))
+            continue
+        f = t.extra.get('file', '')
+        if not f:
+            continue
+        if not T.lnk_writable(f):
+            blocked.append(t.label)
+            continue
+        lnk.append('%s  ←  %s' % (t.label, base))
+    return {'dock': dock, 'lnk': lnk, 'blocked': blocked, 'missing': missing,
+            'total': len(dock) + len(lnk)}
+
+
+def revert_one(target, log=None, restart=False):
+    """只还原这一项（取最早那份备份里记的原值）"""
+    log = log or (lambda msg: None)
+    early = packs._earliest_values()
+    if target.kind == 'dock':
+        old = early['dock'].get(target.key, '')
+        T.write_dock_icon(target, old)
+        back = T.read_dock_icon(target)
+        if os.path.normcase(back or '') != os.path.normcase(old or ''):
+            raise RuntimeError('注册表回读不一致（回读为「%s」）' % back)
+        target.applied = False
+        if restart and target.status != '未处理':
+            T.restart_nexus()
+        log('[还原] 停靠栏 · %s → %s' % (target.label, old or '程序自带图标'))
+        return old
+    f = target.extra.get('file', '')
+    if not f:
+        raise RuntimeError('这条快捷方式没有记录文件路径')
+    old = early['desktop'].get(f, '')
+    wr = T.write_lnk_icons([(f, old)])
+    if wr.get('failed'):
+        raise RuntimeError(wr['failed'][0][1])
+    target.applied = False
+    log('[还原] %s → %s' % (target.label, old or '程序自带图标'))
+    return old
+
+
+def revert(items, log=None):
+    """按最近一次备份还原"""
+    log = log or (lambda msg: None)
+    path = packs.latest_backup()
+    if not path:
+        raise RuntimeError('还没有备份文件，无法还原')
+    log('使用备份：%s' % os.path.basename(path))
+    T.run_ps('Stop-Process -Name Nexus -Force -ErrorAction SilentlyContinue')
+    time.sleep(2)
+    packs.restore(path, items, T.write_dock_icon, T.write_lnk_icons)
+    T.restart_nexus()
+    log('已还原')
+    return path

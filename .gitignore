@@ -1,0 +1,22 @@
+# 打包产物（体积大，用 Releases 发）
+IconSkin.exe
+dist/
+build/
+*.spec
+
+# 本机运行数据：图标包、备份（含本机路径与快捷方式清单，不入库）
+packs/
+backups/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
