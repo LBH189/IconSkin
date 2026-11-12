@@ -260,6 +260,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pv_timer.timeout.connect(self._preview_now)
         self._src_cache = {}        # 目标 key -> (原图, 说明)，避免每拖一格都去读 exe
         self._pv_key = None         # 上一次画出来的图标值，用来判断系统里有没有变
+        self._lib_autofill_done = False   # 本次运行是否已按本机程序补过图标库
         self._lnk_cache = {}        # 快捷方式文件 -> (改动时间, IconLocation)
         # 这一项在别处被改（资源管理器、Nexus）时，预览自己跟上
         self._live_timer = QtCore.QTimer(self)
@@ -341,7 +342,8 @@ class MainWindow(QtWidgets.QMainWindow):
         bar2.addWidget(self.btn_fix)
         self.btn_lib = QtWidgets.QPushButton('生成图标库')
         self.btn_lib.clicked.connect(self.on_build_lib)
-        self.btn_lib.setToolTip('按风格补齐库里缺的图标；库里已经有的图标一律不动')
+        self.btn_lib.setToolTip('按本机程序和你电脑上的软件补齐四套图标库；'
+                                '库里已经有的图标一律不动')
         bar2.addWidget(self.btn_lib)
         hint2 = QtWidgets.QLabel('白图标＝图标缓存坏了 / 图标文件被删 / 程序本身没图标')
         hint2.setObjectName('muted')
@@ -623,6 +625,73 @@ class MainWindow(QtWidgets.QMainWindow):
             self.write_log('已自动对接 %d 组软件路径与快捷方式（同组共用一张图标）'
                            % len(paired_groups))
         self.reload_packs()
+        # 装完就能用：扫到的程序，四套包里没有对应图标的，按自家图标现算一套
+        QtCore.QTimer.singleShot(400, self._autofill_library)
+
+    # ---------- 按本机程序补齐图标库 ----------
+    def _library_logos(self):
+        """从本机程序自己的 exe/快捷方式里取图标，凑成 {图标名: 图}"""
+        logos = {}
+        for t in self.targets:
+            if t.kind == 'system' or t.extra.get('system'):
+                continue
+            name = (t.icon_name or '').strip()
+            if not name or name in logos:
+                continue
+            src = T.icon_source(t.path) if t.path else ''
+            img = None
+            if src and os.path.exists(src):
+                img, _note = core.extract_best_icon(src)
+                if img is None:
+                    img, _err = core.shell_icon_image(src)
+            if img is None and t.path and os.path.exists(t.path):
+                img, _err = core.shell_icon_image(t.path)
+            if img is not None:
+                logos[name] = img
+        # 开始菜单里的程序也算「他电脑上的软件」：名字和已收到的不重复才补
+        taken = {packs._norm(n) for n in logos}
+        for sm in T.start_menu_links():
+            name = sm['name']
+            if packs._norm(name) in taken:
+                continue
+            src = T.icon_source(sm['target']) if sm.get('target') else ''
+            iconloc = (sm.get('icon') or '').split(',')[0].strip()
+            if not (src and os.path.exists(src)):
+                src = iconloc if iconloc and os.path.exists(iconloc) else ''
+            img = None
+            if src:
+                img, _note = core.extract_best_icon(src)
+                if img is None:
+                    img, _err = core.shell_icon_image(src)
+            if img is not None:
+                logos[name] = img
+                taken.add(packs._norm(name))
+        return logos
+
+    def _autofill_library(self, manual=False):
+        if self._lib_autofill_done and not manual:
+            return
+        self._lib_autofill_done = True
+        logos = self._library_logos()
+        if not logos:
+            if manual:
+                self.write_log('没扫到能取图标的程序，先点「重新扫描」')
+            return
+
+        def work(log=None):
+            return libs.build_from_logos(logos, log=log)
+
+        def done(added):
+            self._end_busy()
+            if added:
+                total = sum(added.values())
+                self.write_log('按本机程序补齐图标库：%s（共 %d 个）'
+                               % ('、'.join('%s +%d' % (k, v) for k, v in added.items()), total))
+                self.reload_packs(self.current_pack())
+            elif manual:
+                self.write_log('四套包里已经有本机这些程序的图标了，没有新增')
+
+        self._start(work, done)
 
     # ---------- 图标包 ----------
     def reload_packs(self, select=None):
@@ -1106,6 +1175,9 @@ class MainWindow(QtWidgets.QMainWindow):
     def on_build_lib(self):
         menu = QtWidgets.QMenu(self)
         actions = {}
+        machine_act = menu.addAction('按本机程序补齐四套（霓虹/玻璃/科技/纯logo）')
+        actions[machine_act] = []
+        menu.addSeparator()
         for key, name, desc in libs.STYLES:
             act = menu.addAction('%s —— %s' % (name, desc))
             actions[act] = [key]
@@ -1119,15 +1191,22 @@ class MainWindow(QtWidgets.QMainWindow):
         keys = actions.get(chosen, [])
 
         def work(log=None):
+            # 先把本机程序自己的图标算进四套包（库里已有的不动）
+            logos = self._library_logos()
+            added = libs.build_from_logos(logos, log=log) if logos else {}
+            if added:
+                log('按本机程序补齐：%s'
+                    % '、'.join('%s +%d' % (k, v) for k, v in added.items()))
             last = ''
             for k in keys:
                 log('正在生成：%s' % dict((s[0], s[1]) for s in libs.STYLES)[k])
                 last, count = libs.build_library(k, log=log)
                 log('「%s」完成，共 %d 个' % (last, count))
-            return last
+            return last or (list(added)[0] if added else '')
 
         def done(name):
             self._end_busy()
+            self._lib_autofill_done = True
             if name:
                 self.reload_packs(name)
                 self.write_log('图标库已生成并切换：%s' % name)

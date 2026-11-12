@@ -461,3 +461,57 @@ def build_library(style, source_pack=None, log=None, overwrite=False):
         log('「%s」里已有 %d 个图标，原样保留没动' % (pack_name, skipped))
     log('已生成 %d 个图标' % ok)
     return pack_name, ok
+
+
+# ---------- 按本机程序补齐四套包 ----------
+# 出厂只带固定 24 个；客户机器上装了别的软件，就用那些软件自己的图标
+# 现算一套霓虹/玻璃/科技/纯logo，让「图标库」看着像为他这台电脑做的。
+RECIPE_PACKS = [('图标库·玻璃', 'glass'), ('图标库·科技', 'tech'), ('图标库·霓虹', 'neon')]
+LOGO_PACK = '纯logo版'
+
+
+def _fit_square(img):
+    """任意图 → 256×256 透明画布居中，跟 _load_logo 一个规矩"""
+    img = img.convert('RGBA')
+    if img.size == (SIZE, SIZE):
+        return img
+    side = max(img.size)
+    square = Image.new('RGBA', (side, side), (0, 0, 0, 0))
+    square.alpha_composite(img, ((side - img.width) // 2, (side - img.height) // 2))
+    return square.resize((SIZE, SIZE), Image.LANCZOS)
+
+
+def build_from_logos(logos, log=None):
+    """按本机程序补齐四套包：{图标名: PIL.Image}，已有的同名图标一律不动
+
+    返回 {包名: 新增个数}，只包含真补了东西的那几套。
+    """
+    log = log or (lambda msg: None)
+    added = {}
+    for pack_name, style in RECIPE_PACKS + [(LOGO_PACK, None)]:
+        dest = packs.pack_path(pack_name)
+        if not os.path.isdir(dest):
+            packs.create_pack(pack_name, style or 'logo')
+        existing = packs.pack_icons(pack_name)
+        n = 0
+        for name, img in sorted(logos.items()):
+            # 已经有同名，或者库里已有这套软件换个叫法的图标（Steam/steam、Edge/Microsoft Edge），都不再补
+            if name in existing or packs.find_icon(existing, name):
+                continue
+            safe = packs._safe_name(name)
+            if safe != name:
+                log('[跳过] %s：名字里有不能当文件名的字符' % name)
+                continue
+            try:
+                logo = _fit_square(img)
+                out = logo if style is None else BUILDERS[style](logo)
+                core.save_icon(out, dest, name)
+                packs.add_item_to_meta(pack_name, {'name': name, 'label': name,
+                                                   'style': style or 'logo',
+                                                   'from': '本机程序'})
+                n += 1
+            except Exception as exc:       # noqa: BLE001
+                log('[跳过] %s：%s' % (name, exc))
+        if n:
+            added[pack_name] = n
+    return added
