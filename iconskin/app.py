@@ -259,6 +259,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pv_timer.setSingleShot(True)
         self._pv_timer.timeout.connect(self._preview_now)
         self._src_cache = {}        # 目标 key -> (原图, 说明)，避免每拖一格都去读 exe
+        self._pv_key = None         # 上一次画出来的图标值，用来判断系统里有没有变
+        self._lnk_cache = {}        # 快捷方式文件 -> (改动时间, IconLocation)
+        # 这一项在别处被改（资源管理器、Nexus）时，预览自己跟上
+        self._live_timer = QtCore.QTimer(self)
+        self._live_timer.setInterval(1500)
+        self._live_timer.timeout.connect(self._check_live_icon)
+        self._live_timer.start()
 
         # 界面状态记忆：窗口位置、上次用的图标包、关闭窗口时是收托盘还是退出
         self.settings = QtCore.QSettings('IconSkin', 'IconSkin')
@@ -387,12 +394,10 @@ class MainWindow(QtWidgets.QMainWindow):
         v.setSpacing(4)
 
         v.addWidget(self._strong('预览'))
-        row = QtWidgets.QHBoxLayout()
-        self.lbl_before = self._preview_label(checker=False)
-        self.lbl_after = self._preview_label(checker=True)
-        row.addWidget(self._with_caption('原图标', self.lbl_before))
-        row.addWidget(self._with_caption('处理后', self.lbl_after))
-        v.addLayout(row)
+        # 只留一格：显示这一项此刻在系统里真正在用的那张图标
+        self.lbl_before = self._preview_label(checker=True)
+        v.addWidget(self._with_caption('原图标', self.lbl_before), 0,
+                    QtCore.Qt.AlignmentFlag.AlignHCenter)
 
         self.lbl_note = QtWidgets.QLabel('选中左侧项目查看效果')
         self.lbl_note.setObjectName('muted')
@@ -782,80 +787,121 @@ class MainWindow(QtWidgets.QMainWindow):
         sel = self.selected_targets()
         if not sel:
             self.lbl_note.setText('先在左侧选中一项')
+            self._pv_key = None
             return
         t = sel[0]
-        if t.kind == 'system':
-            pack_name = self.current_pack()
-            icons = packs.pack_icons(pack_name) if pack_name else {}
-            ico = T.system_icon_path(t, icons, pack_name)
-            builtin = bool(ico) and 'sysicons' in os.path.normcase(ico)
-            blank = Image.new('RGBA', (256, 256), (0, 0, 0, 0))
-            before = blank
-            cur = (t.extra.get('current') or '').split(',')[0].strip()
-            if cur and os.path.exists(cur):
-                try:
-                    with Image.open(cur) as im:
-                        im.load()
-                        before = im.convert('RGBA').resize((256, 256), Image.LANCZOS)
-                except OSError:
-                    before = blank
-            if ico and os.path.exists(ico):
-                with Image.open(ico) as im:
-                    im.load()
-                    after = im.convert('RGBA').resize((256, 256), Image.LANCZOS)
-                self._set_preview(before, after)
-                self.lbl_note.setText('系统图标：%s「%s」，应用后写进注册表｜当前值 %s'
-                                      % ('程序自带（五项统一这一套）' if builtin else '包里已有',
-                                         t.icon_name,
-                                         t.extra.get('current') or '系统默认'))
+        icon = self._live_icon_string(t)
+        self._pv_key = icon
+        img, note = self._load_icon_string(icon, t)
+        if img is None:
+            self._set_preview(Image.new('RGBA', (256, 256), (0, 0, 0, 0)))
+            if t.extra.get('system') and not icon:
+                self.lbl_note.setText('「%s」是 Nexus 自己画的，没有图标文件可读' % t.icon_name)
+            elif t.kind == 'system' and not icon:
+                self.lbl_note.setText('「%s」现在用的是系统默认图标，没有可读的图标文件'
+                                      % t.icon_name)
             else:
-                self._set_preview(before, blank)
-                self.lbl_note.setText('系统图标：还没有可用的「%s」，把图拖进下面的框里'
-                                      '｜当前值 %s'
-                                      % (t.icon_name, t.extra.get('current') or '系统默认'))
+                self.lbl_note.setText('读不到这张图标 ｜ %s' % (note or '文件不在了'))
             return
-        if t.extra.get('system'):
-            pack_name = self.current_pack()
-            icons = packs.pack_icons(pack_name) if pack_name else {}
-            ico = packs.find_icon(icons, t.icon_name)
-            if ico and os.path.exists(ico):
-                with Image.open(ico) as im:
-                    im.load()
-                    after = im.convert('RGBA').resize((256, 256), Image.LANCZOS)
-                blank = Image.new('RGBA', (256, 256), (0, 0, 0, 0))
-                self._set_preview(blank, after)
-                self.lbl_note.setText('系统项：图标由 Nexus 自己画 ｜ 包里已有「%s」' % t.icon_name)
-            else:
-                self._set_preview(Image.new('RGBA', (256, 256), (0, 0, 0, 0)),
-                                  Image.new('RGBA', (256, 256), (0, 0, 0, 0)))
-                self.lbl_note.setText('系统项：图标由 Nexus 自己画，包里还没有「%s」' % t.icon_name)
-            return
-        src = T.icon_source(t.path)
-        if not src or not os.path.exists(src):
-            self.lbl_note.setText('取不到程序文件：%s' % (t.path or '（空）'))
-            return
-        cached = self._src_cache.get(t.key)
-        if cached and cached[0] == src:
-            img, note = cached[1], cached[2]
-        else:
-            self.lbl_note.setText('正在读取图标 …')
-            QtWidgets.QApplication.processEvents()
-            img, note = core.extract_best_icon(src)
-            if img is None:
-                self.lbl_note.setText('读取失败：%s' % note)
-                return
-            self._src_cache[t.key] = (src, img, note)
-        out, cut_note = core.cut_image(img, self.current_params())
-        self._set_preview(img, out)
-        self.lbl_note.setText('%s ｜ 原图 %s' % (cut_note, note))
+        self._set_preview(img)
+        self.lbl_note.setText('现在生效的图标 ｜ %s' % note)
 
-    def _set_preview(self, before, after):
+    def _live_icon_string(self, t):
+        """这一项此刻在系统里真正指向的图标值（路径,序号）"""
+        if t.kind == 'system':
+            try:
+                return T.read_system_icon(t)
+            except Exception:       # noqa: BLE001
+                return t.extra.get('current') or ''
+        if t.extra.get('dock') is not None:
+            try:
+                return T.read_dock_icon(t)
+            except Exception:       # noqa: BLE001
+                return ''
+        if t.kind == 'desktop':
+            return self._lnk_icon_live(t)
+        return ''
+
+    def _lnk_icon_live(self, t):
+        """快捷方式当前写的 IconLocation；文件没动就吃缓存，动了才重新读"""
+        f = t.extra.get('file') or ''
+        if not f or not os.path.exists(f):
+            return t.extra.get('current') or ''
+        try:
+            mtime = os.path.getmtime(f)
+        except OSError:
+            mtime = 0
+        hit = self._lnk_cache.get(f)
+        if hit and hit[0] == mtime:
+            return hit[1]
+        try:
+            icon = T.read_lnk_icon(f) or ''
+        except Exception:       # noqa: BLE001
+            icon = t.extra.get('current') or ''
+        self._lnk_cache[f] = (mtime, icon)
+        t.extra['current'] = icon
+        return icon
+
+    @staticmethod
+    def _split_icon(icon):
+        """'C:\\a\\b.ico,3'、'%SystemRoot%\\system32\\imageres.dll,-109' -> (路径, 序号)"""
+        icon = (icon or '').strip().strip('"')
+        path, idx = icon, 0
+        if ',' in icon:
+            head, tail = icon.rsplit(',', 1)
+            try:
+                idx = int(tail.strip())
+                path = head.strip()
+            except ValueError:
+                path, idx = icon, 0
+        path = os.path.expandvars(path)
+        return path, idx
+
+    def _load_icon_string(self, icon, t):
+        """把图标值变成一张图；返回 (图 或 None, 说明)"""
+        path, idx = self._split_icon(icon)
+        if not path:
+            return None, ''
+        if not os.path.exists(path):
+            return None, '文件不在了：%s' % path
+        if path.lower().endswith(('.ico', '.png', '.bmp', '.jpg', '.jpeg', '.gif', '.webp')):
+            try:
+                with Image.open(path) as im:
+                    im.load()
+                    return (im.convert('RGBA').resize((256, 256), Image.LANCZOS),
+                            os.path.basename(path))
+            except OSError as e:
+                return None, '%s（%s）' % (path, e)
+        cache_key = (path, idx)
+        hit = self._src_cache.get(t.key)
+        if hit and hit[0] == cache_key:
+            return hit[1], '%s ｜ %s' % (os.path.basename(path), hit[2])
+        img, note = core.extract_best_icon(path)
+        if img is None:
+            return None, path
+        self._src_cache[t.key] = (cache_key, img, note)
+        return img, '%s ｜ %s' % (os.path.basename(path), note)
+
+    def _check_live_icon(self):
+        """定时看一眼：这一项的图标在别处被换了，就重画预览"""
+        if not self.isVisible():
+            return
+        sel = self.selected_targets()
+        if len(sel) != 1:
+            return
+        try:
+            now = self._live_icon_string(sel[0])
+        except Exception:       # noqa: BLE001
+            return
+        if now != self._pv_key:
+            self.on_preview()
+
+    def _set_preview(self, img):
         size = 132
-        for label, img, bg in ((self.lbl_before, before, 'light'), (self.lbl_after, after, 'checker')):
-            pic = core.preview_bg(img, bg).resize((size, size), Image.LANCZOS)
-            data = pic.tobytes('raw', 'RGB')
-            qimg = QtGui.QImage(data, size, size, size * 3, QtGui.QImage.Format.Format_RGB888).copy()
-            label.setPixmap(QtGui.QPixmap.fromImage(qimg))
+        pic = core.preview_bg(img, 'checker').resize((size, size), Image.LANCZOS)
+        data = pic.tobytes('raw', 'RGB')
+        qimg = QtGui.QImage(data, size, size, size * 3, QtGui.QImage.Format.Format_RGB888).copy()
+        self.lbl_before.setPixmap(QtGui.QPixmap.fromImage(qimg))
 
     # ---------- 生成 ----------
     def on_generate(self, all_items):
