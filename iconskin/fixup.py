@@ -119,7 +119,10 @@ def repair(targets, pack_name=None, log=None, restart=True, clear_cache=True):
             continue
         ico = _pack_icon_for(t, icons, groups) if icons else None
 
-        if code in ('icon_missing', 'icon_index', 'no_exe_icon'):
+        # 包里真有这张图时，无论目标有没有可读程序都能修
+        # （网址快捷方式、商店应用就是这种：没有 exe 可读，只能靠图标包）
+        if code in ('icon_missing', 'icon_index', 'no_exe_icon') or (
+                code == 'target_missing' and ico):
             if ico:
                 new_loc = ico + ',0'
             elif t.kind == 'desktop':
@@ -140,10 +143,11 @@ def repair(targets, pack_name=None, log=None, restart=True, clear_cache=True):
             log('[修复] %s：%s → %s' % (
                 t.label, msg, '用图标包里的图标' if ico else '恢复程序自带图标'))
         else:
-            # 程序本身没了（网址快捷方式 / 商店应用 / 软件被卸载）：没有图标来源可换
+            # 程序本身没了（网址快捷方式 / 商店应用 / 软件被卸载）：又没有图标可用
             hint = msg
             if code == 'target_missing':
-                hint += '；可以在对应软件里重建快捷方式，或删掉这一项'
+                hint += ('；在图标包里补一张同名图标（或点这行的「更改」拖动一张图）'
+                         '就能换成真图标')
             unresolved.append((t.label, hint))
             log('[修不了] %s：%s' % (t.label, hint))
 

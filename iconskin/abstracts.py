@@ -15,7 +15,7 @@ SS = 3                                   # 超采样倍数
 _PAD = 26                                # 画布内边距（0..256 空间）
 
 GLYPHS = ('豆包', '回收站', '剪映', '开始菜单', '夸克', '汽水音乐', '图吧工具箱', '微信',
-          'DeepSeek Harness', 'DeepSeek', 'DownKyi', 'Edge', 'JianyingPro',
+          'DeepSeek Harness', 'DeepSeek', 'DownKyi', 'Edge', 'GitHub', 'JianyingPro',
           'Microsoft Edge', 'Nexus', 'QQ', 'Steam', 'UU远程', 'Visual Studio Code',
           'VS Code', 'WeGame', 'WorkBuddy', 'WPS Office', 'WPS')
 
@@ -28,7 +28,8 @@ BRAND = {
     '豆包': (76, 110, 245), '回收站': (96, 120, 140), '剪映': (60, 64, 74),
     '开始菜单': (58, 140, 240), '夸克': (52, 116, 246), '汽水音乐': (34, 190, 190),
     '图吧工具箱': (238, 150, 52), '微信': (42, 190, 106), 'DeepSeek': (62, 104, 246),
-    'DownKyi': (44, 178, 224), 'Edge': (24, 170, 190), 'Nexus': (120, 136, 168),
+    'DownKyi': (44, 178, 224), 'Edge': (24, 170, 190), 'GitHub': (52, 60, 74),
+    'Nexus': (120, 136, 168),
     'QQ': (24, 172, 238), 'Steam': (56, 92, 140), 'UU远程': (52, 168, 132),
     'Visual Studio Code': (36, 122, 214), 'WeGame': (72, 84, 104),
     'WorkBuddy': (128, 92, 226), 'WPS': (214, 60, 58),
@@ -218,6 +219,16 @@ def _workbuddy(c, c1, c2):
     c.rr((104, 124, 152, 148), 10, (255, 255, 255))
 
 
+def _github(c, c1, c2):
+    # 猫头：两只耳朵 + 圆角脸 + 两只白眼，不放字母
+    c.poly([(68, 96), (64, 46), (106, 74)], c1)
+    c.poly([(188, 96), (192, 46), (150, 74)], c1)
+    c.rr((60, 70, 196, 192), 46, c1)
+    c.el((92, 112, 116, 138), (255, 255, 255))
+    c.el((140, 112, 164, 138), (255, 255, 255))
+    c.arc((104, 150, 152, 182), 20, 160, c2, 10)
+
+
 def _start(c, c1, c2):
     c.rr((58, 58, 120, 120), 12, c1)
     c.rr((136, 58, 198, 120), 12, c2)
@@ -239,6 +250,7 @@ _DRAW = {
     '夸克': _quark, '汽水音乐': _soda, '图吧工具箱': _toolbox, 'DeepSeek': _deepseek,
     'DownKyi': _downkyi, 'Nexus': _nexus, 'UU远程': _uu, 'WeGame': _wegame,
     'WorkBuddy': _workbuddy, '开始菜单': _start, '回收站': _recycle,
+    'GitHub': _github,
 }
 
 
