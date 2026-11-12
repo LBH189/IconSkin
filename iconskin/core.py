@@ -461,6 +461,131 @@ def save_icon(img, out_dir, name):
     return ico
 
 
+def shell_icon_image(shell_path, size=256):
+    """让 Shell 自己交出现在用的那张图标，返回 (PIL.Image 或 None, 说明)
+
+    系统图标被清掉自定义值之后注册表里查不到图标文件，但 Windows 仍然有一张
+    默认图标；SHGetFileInfo 拿的就是那张，所以预览不会空成棋盘格。
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class SHFILEINFO(ctypes.Structure):
+        _fields_ = [('hIcon', ctypes.c_void_p), ('iIcon', ctypes.c_int),
+                    ('dwAttributes', wintypes.DWORD),
+                    ('szDisplayName', ctypes.c_wchar * 260),
+                    ('szTypeName', ctypes.c_wchar * 80)]
+
+    class ICONINFO(ctypes.Structure):
+        _fields_ = [('fIcon', wintypes.BOOL), ('xHotspot', wintypes.DWORD),
+                    ('yHotspot', wintypes.DWORD), ('hbmMask', ctypes.c_void_p),
+                    ('hbmColor', ctypes.c_void_p)]
+
+    class BITMAP(ctypes.Structure):
+        _fields_ = [('bmType', ctypes.c_long), ('bmWidth', ctypes.c_long),
+                    ('bmHeight', ctypes.c_long), ('bmWidthBytes', ctypes.c_long),
+                    ('bmPlanes', ctypes.c_ushort), ('bmBitsPixel', ctypes.c_ushort),
+                    ('bmBits', ctypes.c_void_p)]
+
+    class BIH(ctypes.Structure):
+        _fields_ = [('biSize', ctypes.c_uint32), ('biWidth', ctypes.c_int32),
+                    ('biHeight', ctypes.c_int32), ('biPlanes', ctypes.c_uint16),
+                    ('biBitCount', ctypes.c_uint16), ('biCompression', ctypes.c_uint32),
+                    ('biSizeImage', ctypes.c_uint32), ('biXPelsPerMeter', ctypes.c_int32),
+                    ('biYPelsPerMeter', ctypes.c_int32), ('biClrUsed', ctypes.c_uint32),
+                    ('biClrImportant', ctypes.c_uint32)]
+
+    user32 = ctypes.windll.user32
+    gdi32 = ctypes.windll.gdi32
+    shell32 = ctypes.windll.shell32
+    ole32 = ctypes.windll.ole32
+
+    user32.GetIconInfo.argtypes = [ctypes.c_void_p, ctypes.POINTER(ICONINFO)]
+    user32.GetIconInfo.restype = wintypes.BOOL
+    user32.DestroyIcon.argtypes = [ctypes.c_void_p]
+    user32.DestroyIcon.restype = wintypes.BOOL
+    user32.GetDC.argtypes = [ctypes.c_void_p]
+    user32.GetDC.restype = ctypes.c_void_p
+    user32.ReleaseDC.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    gdi32.GetObjectW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+    gdi32.GetObjectW.restype = ctypes.c_int
+    gdi32.GetDIBits.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT,
+                                wintypes.UINT, ctypes.c_void_p,
+                                ctypes.POINTER(BIH), wintypes.UINT]
+    gdi32.GetDIBits.restype = ctypes.c_int
+    gdi32.DeleteObject.argtypes = [ctypes.c_void_p]
+    gdi32.DeleteObject.restype = wintypes.BOOL
+    shell32.SHParseDisplayName.argtypes = [wintypes.LPCWSTR, ctypes.c_void_p,
+                                           ctypes.POINTER(ctypes.c_void_p),
+                                           wintypes.ULONG,
+                                           ctypes.POINTER(wintypes.ULONG)]
+    shell32.SHParseDisplayName.restype = ctypes.c_long
+    shell32.SHGetFileInfoW.argtypes = [ctypes.c_void_p, wintypes.DWORD,
+                                       ctypes.POINTER(SHFILEINFO), wintypes.UINT,
+                                       wintypes.UINT]
+    shell32.SHGetFileInfoW.restype = ctypes.c_size_t
+    ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+
+    pidl = ctypes.c_void_p()
+    try:
+        hr = shell32.SHParseDisplayName(ctypes.c_wchar_p(shell_path), None,
+                                        ctypes.byref(pidl), 0, None)
+    except Exception as e:      # noqa: BLE001
+        return None, '解析路径失败：%s' % e
+    if hr < 0 or not pidl:
+        return None, 'Shell 认不出这个路径'
+    try:
+        sfi = SHFILEINFO()
+        got = shell32.SHGetFileInfoW(pidl, 0, ctypes.byref(sfi),
+                                     ctypes.sizeof(sfi),
+                                     0x00000100 | 0x00000008)   # ICON | PIDL
+        if not got or not sfi.hIcon:
+            return None, 'Shell 没给图标'
+        try:
+            ii = ICONINFO()
+            if not user32.GetIconInfo(sfi.hIcon, ctypes.byref(ii)):
+                return None, '读不出图标位图'
+            try:
+                hbm = ii.hbmColor or ii.hbmMask
+                if not hbm:
+                    return None, '图标没有位图'
+                bm = BITMAP()
+                gdi32.GetObjectW(hbm, ctypes.sizeof(bm), ctypes.byref(bm))
+                w, h = bm.bmWidth, bm.bmHeight
+                if not w or not h:
+                    return None, '图标尺寸为 0'
+                bi = BIH()
+                bi.biSize = 40
+                bi.biWidth = w
+                bi.biHeight = -h
+                bi.biPlanes = 1
+                bi.biBitCount = 32
+                bi.biCompression = 0
+                buf = ctypes.create_string_buffer(w * h * 4)
+                hdc = user32.GetDC(None)
+                try:
+                    ok = gdi32.GetDIBits(hdc, hbm, 0, h, buf,
+                                         ctypes.byref(bi), 0)
+                finally:
+                    user32.ReleaseDC(None, hdc)
+                if not ok:
+                    return None, '读不出像素'
+                img = Image.frombuffer('RGBA', (w, h), buf.raw, 'raw', 'BGRA', 0, 1).copy()
+                if img.getchannel('A').getextrema()[1] == 0:   # 没有 alpha，按不透明算
+                    img = img.convert('RGB').convert('RGBA')
+                return img.resize((size, size), Image.LANCZOS), '系统当前图标'
+            finally:
+                if ii.hbmColor:
+                    gdi32.DeleteObject(ii.hbmColor)
+                if ii.hbmMask:
+                    gdi32.DeleteObject(ii.hbmMask)
+        finally:
+            user32.DestroyIcon(sfi.hIcon)
+    finally:
+        if pidl:
+            ole32.CoTaskMemFree(pidl)
+
+
 def checkerboard(size=256, cell=12):
     """画棋盘格底，用来在界面上表示「透明」"""
     img = Image.new('RGBA', (size, size), (46, 48, 58, 255))

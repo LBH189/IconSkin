@@ -779,6 +779,11 @@ class MainWindow(QtWidgets.QMainWindow):
         icon = self._live_icon_string(t)
         self._pv_key = icon
         img, note = self._load_icon_string(icon, t)
+        if img is None and not icon:
+            img = self._fallback_icon(t, note)
+            if img is not None:
+                self._set_preview(img)
+                return
         if img is None:
             self._set_preview(Image.new('RGBA', (256, 256), (0, 0, 0, 0)))
             if t.extra.get('system') and not icon:
@@ -791,6 +796,30 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._set_preview(img)
         self.lbl_note.setText('现在生效的图标 ｜ %s' % note)
+
+    def _fallback_icon(self, t, note=''):
+        """注册表/快捷方式里没有图标值（也就是没套自定义图标）时，
+        显示它此刻本来用的那张：系统项问 Shell 要 Windows 默认图标，
+        程序项从它自己的 exe / 快捷方式目标里取"""
+        if t.kind == 'system':
+            img, err = core.shell_icon_image(T.system_shell_path(t))
+            if img is not None:
+                self.lbl_note.setText('「%s」没套自定义图标，现在显示的是 Windows 默认图标'
+                                      % t.icon_name)
+            return img
+        src = T.icon_source(t.path) if t.path else ''
+        if src and os.path.exists(src):
+            img, how = self._load_icon_string(src + ',0', t)
+            if img is not None:
+                self.lbl_note.setText('「%s」没套自定义图标，现在显示的是程序自带的图标（%s）'
+                                      % (t.label, how))
+            return img
+        if t.path and os.path.exists(t.path):
+            img, _err = core.shell_icon_image(t.path)
+            if img is not None:
+                self.lbl_note.setText('「%s」没套自定义图标，显示的是它本来那张图标' % t.label)
+            return img
+        return None
 
     def _live_icon_string(self, t):
         """这一项此刻在系统里真正指向的图标值（路径,序号）"""

@@ -678,6 +678,16 @@ def write_system_icon(t, ico_path):
                     pass
 
 
+def system_shell_path(t):
+    """给 SHGetFileInfo 用的路径：CLSID 项走命名空间路径，文件夹用系统目录"""
+    if t.extra.get('regtype') == 'shellicon':
+        return os.environ.get('SystemRoot') or r'C:\Windows'
+    clsid = t.extra.get('clsid', '')
+    if clsid.startswith('{'):
+        return '::' + clsid
+    return '::{%s}' % clsid
+
+
 def load_system_targets():
     """把系统图标也当目标扫进来，走同一套换图标流程"""
     out = []
