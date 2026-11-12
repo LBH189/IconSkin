@@ -13,7 +13,9 @@ from . import targets as T
 
 def resolve_icon_for(target, icons, groups):
     """先在包内按名字找，再按同一程序的其它入口换名字找；
-    系统图标最后还有一道兜底：用程序自带的那几张"""
+    系统图标单独走一套：保证那五项风格一致，不和包里的单张图标混搭"""
+    if target.kind == 'system':
+        return T.system_icon_path(target, icons)
     ico = packs.find_icon(icons, target.icon_name)
     if ico:
         return ico

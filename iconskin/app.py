@@ -665,11 +665,10 @@ class MainWindow(QtWidgets.QMainWindow):
             t = self._target_at(r)
             if not t:
                 continue
-            ico = packs.find_icon(icons, t.icon_name) if icons else None
-            if not ico:
-                ico = T.fallback_icon(t) or None
+            ico = T.system_icon_path(t, icons) if t.kind == 'system' else (
+                packs.find_icon(icons, t.icon_name) if icons else None)
             item = self.table.item(r, 3)
-            if ico and getattr(t, 'applied', False):
+            if ico and self._in_system(t, ico):
                 text, color = '已写入', '#5ad19a'
             elif ico:
                 text, color = '已生成', '#9aa3b8'
@@ -683,16 +682,31 @@ class MainWindow(QtWidgets.QMainWindow):
                 name_item.setToolTip('图标名「%s」＝包里的文件名，应用时靠它匹配'
                                      % t.icon_name)
 
+    def _in_system(self, t, ico):
+        """系统里现在是不是就是这张图（重启程序后也能认出来，不只靠刚应用的标记）"""
+        if getattr(t, 'applied', False):
+            return True
+        cur = (t.extra.get('current') or '').strip()
+        if not cur or not ico:
+            return False
+        base = os.path.normcase(cur.split(',')[0])
+        return base == os.path.normcase(ico)
+
     def _status_reason(self, t, ico, pack_name, icons):
         """鼠标停在「状态」上看：为什么是这个状态"""
         base = ''
         builtin = bool(ico) and 'sysicons' in os.path.normcase(ico)
-        if ico and getattr(t, 'applied', False):
+        if ico and self._in_system(t, ico):
             base = ('已经写进系统了\n包内文件：%s\n停靠栏要 Nexus 重启后才刷新；'
                     '桌面按 F5 或重启资源管理器就变' % os.path.basename(ico))
         elif ico and builtin:
-            base = ('包里没有这张，用程序自带的系统图标顶上\n文件：%s\n'
-                    '点「应用到停靠栏 + 桌面」才会写进系统' % os.path.basename(ico))
+            if t.kind == 'system':
+                base = ('系统图标统一用程序自带这一套（五项同一画法），免得和包里的单张图标混搭\n'
+                        '文件：%s\n'
+                        '想换成包里的：包里把这五项都放齐，就会整体改用包里的' % os.path.basename(ico))
+            else:
+                base = ('包里没有这张，用程序自带的系统图标顶上\n文件：%s\n'
+                        '点「应用到停靠栏 + 桌面」才会写进系统' % os.path.basename(ico))
         elif ico:
             base = ('图标已经在包里，还没写进系统\n包内文件：%s\n'
                     '点「应用到停靠栏 + 桌面」才会真正生效' % os.path.basename(ico))
@@ -796,11 +810,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if t.kind == 'system':
             pack_name = self.current_pack()
             icons = packs.pack_icons(pack_name) if pack_name else {}
-            ico = packs.find_icon(icons, t.icon_name)
-            builtin = False
-            if not ico:
-                ico = T.fallback_icon(t)
-                builtin = bool(ico)
+            ico = T.system_icon_path(t, icons)
+            builtin = bool(ico) and 'sysicons' in os.path.normcase(ico)
             blank = Image.new('RGBA', (256, 256), (0, 0, 0, 0))
             if ico and os.path.exists(ico):
                 with Image.open(ico) as im:
@@ -808,11 +819,12 @@ class MainWindow(QtWidgets.QMainWindow):
                     after = im.convert('RGBA').resize((256, 256), Image.LANCZOS)
                 self._set_preview(blank, after)
                 self.lbl_note.setText('系统图标：%s「%s」，应用后写进注册表｜当前值 %s'
-                                      % ('程序自带' if builtin else '包里已有', t.icon_name,
+                                      % ('程序自带（五项统一这一套）' if builtin else '包里已有',
+                                         t.icon_name,
                                          t.extra.get('current') or '系统默认'))
             else:
                 self._set_preview(blank, blank)
-                self.lbl_note.setText('系统图标：包里还没有「%s」，点「更改」挑一张或用「生成图标库」'
+                self.lbl_note.setText('系统图标：没有可用的「%s」，点「更改」挑一张'
                                       '｜当前值 %s'
                                       % (t.icon_name, t.extra.get('current') or '系统默认'))
             return

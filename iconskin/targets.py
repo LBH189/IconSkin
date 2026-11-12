@@ -703,3 +703,28 @@ def fallback_icon(t):
     from . import packs
     p = packs.asset_path(os.path.join('sysicons', t.icon_name + '.ico'))
     return p if os.path.exists(p) else ''
+
+
+def system_icon_path(t, icons):
+    """系统图标用哪张图。
+
+    这一族五张必须一个样，所以默认用自带的统一那套；
+    只有图标包里五张齐全（有人特意画了一整族）时才用包里的。
+    """
+    if t.kind != 'system':
+        return ''
+    from . import packs
+    names = [x[1] for x in SYSTEM_ICONS]
+    if icons and all(packs.find_icon(icons, n) for n in names):
+        p = packs.find_icon(icons, t.icon_name)
+        if p:
+            return p
+    return fallback_icon(t)
+
+
+def system_set_complete(icons):
+    """图标包里是不是有一整族系统图标"""
+    if not icons:
+        return False
+    from . import packs
+    return all(packs.find_icon(icons, x[1]) for x in SYSTEM_ICONS)

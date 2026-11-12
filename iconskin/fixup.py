@@ -56,6 +56,14 @@ def diagnose(t):
             return 'ok', ''
         return 'no_exe_icon', '系统项，图标由 Nexus 自己画'
 
+    if t.kind == 'system':
+        # 桌面系统图标（注册表那五项）：没写值就是系统默认，不算白图标
+        if cur:
+            path, _idx = split_icon_loc(cur)
+            if path and not os.path.exists(path):
+                return 'icon_missing', '图标文件丢了：%s' % os.path.basename(path)
+        return 'ok', ''
+
     src = T.icon_source(t.path) if t.path else ''
 
     if cur:
@@ -110,14 +118,17 @@ def repair(targets, pack_name=None, log=None, restart=True, clear_cache=True):
     icons = packs.pack_icons(pack_name) if pack_name else {}
     groups = T.link_groups(targets)
 
-    dock_pairs, lnk_pairs = [], []
+    dock_pairs, lnk_pairs, sys_pairs = [], [], []
     fixed, unresolved = [], []
 
     for t in targets:
         code, msg = diagnose(t)
         if code == 'ok':
             continue
-        ico = _pack_icon_for(t, icons, groups) if icons else None
+        if t.kind == 'system':
+            ico = T.system_icon_path(t, icons)
+        else:
+            ico = _pack_icon_for(t, icons, groups) if icons else None
 
         # 包里真有这张图时，无论目标有没有可读程序都能修
         # （网址快捷方式、商店应用就是这种：没有 exe 可读，只能靠图标包）
@@ -134,6 +145,8 @@ def repair(targets, pack_name=None, log=None, restart=True, clear_cache=True):
                 new_loc = ''
             if t.kind == 'dock':
                 dock_pairs.append((t, new_loc))
+            elif t.kind == 'system':
+                sys_pairs.append((t, ico or ''))
             else:
                 f = t.extra.get('file', '')
                 if f:
@@ -162,6 +175,11 @@ def repair(targets, pack_name=None, log=None, restart=True, clear_cache=True):
         wr = T.write_lnk_icons(lnk_pairs)
         for f, why in wr.get('failed', []):
             log('[修不了] %s：%s' % (os.path.basename(f), why))
+    for t, loc in sys_pairs:
+        try:
+            T.write_system_icon(t, loc)
+        except OSError as e:
+            log('[修不了] 系统图标 · %s：%s' % (t.label, e))
     if dock_pairs:
         T.restart_nexus()
         log('Nexus 已重启')
