@@ -70,18 +70,22 @@ def asset_path(name):
 
 
 def ensure_starter():
-    """首次运行时把自带的初始图标包铺到数据目录"""
+    """把自带的初始图标包铺到数据目录；缺哪套补哪套，不覆盖已有的"""
     pdir = packs_dir()
-    if os.listdir(pdir):
-        return
     src = bundled_dir()
     if not os.path.isdir(src):
-        create_pack('我的图标包', 'logo')
+        if not os.listdir(pdir):
+            create_pack('我的图标包', 'logo')
         return
     for name in os.listdir(src):
         s = os.path.join(src, name)
-        if os.path.isdir(s):
-            shutil.copytree(s, os.path.join(pdir, name))
+        d = os.path.join(pdir, name)
+        if not os.path.isdir(s) or os.path.exists(d):
+            continue
+        try:
+            shutil.copytree(s, d)
+        except OSError:
+            pass
     if not os.listdir(pdir):
         create_pack('我的图标包', 'logo')
 

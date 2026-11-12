@@ -12,6 +12,9 @@ from .jobs import Job
 TILE = 84
 COLS = 6
 
+# 这几套是基础素材和早期做过的风格，库里默认不列，勾「显示基础包和旧风格」才出来
+BASE_PACKS = ('标准版', '纯logo版', '图标库·白卡', '图标库·描边')
+
 
 def _pixmap(ico_path):
     """把 ico 画在棋盘格上，透明底一眼看得出来"""
@@ -110,6 +113,10 @@ class LibraryDialog(QtWidgets.QDialog):
             bar.addWidget(b)
             self.buttons[text] = b
         bar.addStretch(1)
+        self.chk_all = QtWidgets.QCheckBox('显示基础包和旧风格')
+        self.chk_all.setToolTip('标准版、纯 logo 版、白卡、描边这几套默认不列出来')
+        self.chk_all.toggled.connect(lambda _on: self.refresh(select=self.current_pack))
+        bar.addWidget(self.chk_all)
         self.btn_gen = QtWidgets.QPushButton('生成图标库')
         self.btn_gen.clicked.connect(self.on_generate)
         bar.addWidget(self.btn_gen)
@@ -176,7 +183,10 @@ class LibraryDialog(QtWidgets.QDialog):
 
     # ---------- 列表 / 预览 ----------
     def refresh(self, select=''):
-        self.packs = packs.list_packs()
+        every = packs.list_packs()
+        show_all = getattr(self, 'chk_all', None) is not None and self.chk_all.isChecked()
+        self.packs = [p for p in every
+                      if show_all or p['name'] not in BASE_PACKS]
         self.list.blockSignals(True)
         self.list.clear()
         for p in self.packs:
@@ -185,8 +195,12 @@ class LibraryDialog(QtWidgets.QDialog):
             self.list.addItem(item)
         self.list.blockSignals(False)
         if not self.packs:
-            self.lbl_pack.setText('还没有图标包')
-            self.lbl_desc.setText('点「导入图片」或「生成图标库」建一套')
+            if every:
+                self.lbl_pack.setText('库里只有基础包')
+                self.lbl_desc.setText('勾上「显示基础包和旧风格」就能看到它们')
+            else:
+                self.lbl_pack.setText('还没有图标包')
+                self.lbl_desc.setText('点「导入图片」或「生成图标库」建一套')
             self.lbl_info.setText('')
             return
         want = select or self.current_pack or self.packs[0]['name']

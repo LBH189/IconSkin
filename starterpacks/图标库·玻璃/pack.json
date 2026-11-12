@@ -1,0 +1,151 @@
+{
+  "items": [
+    {
+      "name": "DeepSeek",
+      "label": "DeepSeek",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "DeepSeek Harness",
+      "label": "DeepSeek Harness",
+      "style": "glass",
+      "from": "纯logo版",
+      "source": "E:/新建文件夹/图标皮肤/deepseek.ico",
+      "mode": "change",
+      "note": "列表里直接换的图标"
+    },
+    {
+      "name": "DownKyi",
+      "label": "DownKyi",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "Edge",
+      "label": "Edge",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "JianyingPro",
+      "label": "JianyingPro",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "Microsoft Edge",
+      "label": "Microsoft Edge",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "Nexus",
+      "label": "Nexus",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "QQ",
+      "label": "QQ",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "Steam",
+      "label": "Steam",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "UU远程",
+      "label": "UU远程",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "VS Code",
+      "label": "VS Code",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "Visual Studio Code",
+      "label": "Visual Studio Code",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "WPS",
+      "label": "WPS",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "WPS Office",
+      "label": "WPS Office",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "WeGame",
+      "label": "WeGame",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "WorkBuddy",
+      "label": "WorkBuddy",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "剪映",
+      "label": "剪映",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "图吧工具箱",
+      "label": "图吧工具箱",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "夸克",
+      "label": "夸克",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "微信",
+      "label": "微信",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "汽水音乐",
+      "label": "汽水音乐",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "豆包",
+      "label": "豆包",
+      "style": "glass",
+      "from": "纯logo版"
+    },
+    {
+      "name": "开始菜单",
+      "label": "开始菜单",
+      "style": "glass",
+      "from": "系统项"
+    },
+    {
+      "name": "回收站",
+      "label": "回收站",
+      "style": "glass",
+      "from": "系统项"
+    }
+  ]
+}
