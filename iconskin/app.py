@@ -688,6 +688,9 @@ class MainWindow(QtWidgets.QMainWindow):
             if name_item is not None:
                 name_item.setToolTip('图标名「%s」＝包里的文件名，应用时靠它匹配'
                                      % t.icon_name)
+        # 刚应用/重新扫描完，系统里的图标值可能变了，顺手把预览也刷一遍
+        if self.table.rowCount() and self.selected_targets():
+            self.on_preview()
 
     def _in_system(self, t, ico):
         """系统里现在是不是就是这张图（重启程序后也能认出来，不只靠刚应用的标记）"""
@@ -753,12 +756,12 @@ class MainWindow(QtWidgets.QMainWindow):
         return core.Params('logo', None, 22)
 
     def _on_select(self):
-        if len(self.selected_targets()) == 1:
-            QtCore.QTimer.singleShot(150, self.on_preview_auto)
+        # 选中就立刻重画：以前这里挂 150ms 的延时定时器，
+        # 手快点两行或随手截屏时，右栏还停在上一条的图上，看着就是「预览错了」
+        self.on_preview()
 
     def on_preview_auto(self):
-        if len(self.selected_targets()) == 1:
-            self.on_preview()
+        self.on_preview()
 
     # ---------- 预览 ----------
     def _schedule_preview(self, *_a):
@@ -776,11 +779,13 @@ class MainWindow(QtWidgets.QMainWindow):
         if not sel:
             self.lbl_note.setText('先在左侧选中一项')
             self._pv_key = None
+            self._set_preview(Image.new('RGBA', (256, 256), (0, 0, 0, 0)))
             return
         t = sel[0]
         icon = self._live_icon_string(t)
         self._pv_key = icon
         img, note = self._load_icon_string(icon, t)
+        more = '' if len(sel) == 1 else '（选了 %d 项，先看第一项）' % len(sel)
         if img is None and not icon:
             img = self._fallback_icon(t, note)
             if img is not None:
@@ -789,15 +794,17 @@ class MainWindow(QtWidgets.QMainWindow):
         if img is None:
             self._set_preview(Image.new('RGBA', (256, 256), (0, 0, 0, 0)))
             if t.extra.get('system') and not icon:
-                self.lbl_note.setText('「%s」是 Nexus 自己画的，没有图标文件可读' % t.icon_name)
+                self.lbl_note.setText('「%s」是 Nexus 自己画的，没有图标文件可读%s'
+                                      % (t.icon_name, more))
             elif t.kind == 'system' and not icon:
-                self.lbl_note.setText('「%s」现在用的是系统默认图标，没有可读的图标文件'
-                                      % t.icon_name)
+                self.lbl_note.setText('「%s」现在用的是系统默认图标，没有可读的图标文件%s'
+                                      % (t.icon_name, more))
             else:
-                self.lbl_note.setText('读不到这张图标 ｜ %s' % (note or '文件不在了'))
+                self.lbl_note.setText('「%s」读不到这张图标 ｜ %s%s'
+                                      % (t.label, note or '文件不在了', more))
             return
         self._set_preview(img)
-        self.lbl_note.setText('现在生效的图标 ｜ %s' % note)
+        self.lbl_note.setText('「%s」现在生效的图标 ｜ %s%s' % (t.label, note, more))
 
     def _fallback_icon(self, t, note=''):
         """注册表/快捷方式里没有图标值（也就是没套自定义图标）时，
