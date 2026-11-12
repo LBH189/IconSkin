@@ -1013,7 +1013,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self.write_log('[警告] 没能提权启动（错误码 %d），可以手动右键程序选「以管理员身份运行」' % rc)
 
     def on_revert(self):
-        ok = QtWidgets.QMessageBox.question(self, '还原', '按最近一次备份还原停靠栏和桌面图标？')
+        ok = QtWidgets.QMessageBox.question(
+            self, '还原',
+            '把停靠栏、桌面快捷方式和系统图标都换回程序本来的图标？\n'
+            '（清掉套上去的图标，不再套用备份里记着的旧自定义图标；Nexus 会重启一次）')
         if ok != QtWidgets.QMessageBox.StandardButton.Yes:
             return
 
@@ -1022,7 +1025,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
         def done(res):
             self._end_busy()
-            self.write_log('已还原')
+            if res:
+                self.write_log('还原完成，有 %d 项没改回去：%s' % (len(res), '、'.join(res)))
+            else:
+                self.write_log('已还原成程序自带图标')
+            self._refresh_statuses(self.current_pack())
 
         self._start(work, done)
 
@@ -1129,7 +1136,6 @@ class MainWindow(QtWidgets.QMainWindow):
         a_file = menu.addAction('选本机图片或 ico…')
         menu.addSeparator()
         a_orig = menu.addAction('换回程序自带图标')
-        a_back = menu.addAction('按备份还原这一项…')
         got = menu.exec(QtGui.QCursor.pos())
         if got is a_lib:
             self._change_from_lib(t)
@@ -1137,27 +1143,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self._change_from_file(t)
         elif got is a_orig:
             self._restore_original(t)
-        elif got is a_back:
-            self.on_revert_one(t)
-
-    def on_revert_one(self, t):
-        """把这一项单独还原成备份里记的原图标"""
-        if not packs.latest_backup():
-            QtWidgets.QMessageBox.information(self, '还没有备份',
-                                              '还没应用过任何图标，没有可还原的备份。')
-            return
-
-        def work(log=None):
-            return A.revert_one(t, log=log, restart=False)
-
-        def done(_res):
-            self._end_busy()
-            self.write_log('「%s」已按备份还原（停靠栏要重启 Nexus 才刷新，桌面按 F5 就变）'
-                           % t.label)
-            self._refresh_statuses(self.current_pack())
-
-        self.write_log('正在还原「%s」…' % t.label)
-        self._start(work, done)
 
     def _change_from_lib(self, t):
         pack_name = self.current_pack()
@@ -1240,34 +1225,21 @@ class MainWindow(QtWidgets.QMainWindow):
         self._apply_image_to(t, paths[0])
 
     def _restore_original(self, t):
-        src = T.icon_source(t.path) if t.path else ''
-        usable = bool(src) and os.path.exists(src)
-
         def work(log=None):
-            if t.kind == 'system':
-                A.revert_one(t, log=log)
-                return True
-            if t.kind == 'desktop':
-                f = t.extra.get('file', '')
-                if not f:
-                    raise RuntimeError('这条快捷方式没有记录文件路径')
-                wr = T.write_lnk_icons([(f, (src + ',0') if usable else '')])
-                if wr.get('failed'):
-                    raise RuntimeError('没有写权限：%s' % wr['failed'][0][1])
-                log('[还原] %s → %s' % (t.label, (src + ',0') if usable else '快捷方式默认图标'))
-            else:
+            if t.kind == 'dock':
                 log('正在关闭 Nexus 以便改回原图标 …')
                 T.run_ps('Stop-Process -Name Nexus -Force -ErrorAction SilentlyContinue')
                 time.sleep(2)
-                T.write_dock_icon(t, (src + ',0') if usable else '')
+            A.revert_one(t, log=log)
+            if t.kind == 'dock':
                 T.restart_nexus()
-                log('[还原] %s → 程序自带图标' % t.label)
             T.refresh_icon_cache()
             return True
 
         def done(_res):
             self._end_busy()
             self.write_log('「%s」已换回程序自带图标' % t.label)
+            self._refresh_statuses(self.current_pack())
 
         self._start(work, done)
 

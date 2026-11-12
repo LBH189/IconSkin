@@ -210,14 +210,16 @@ def plan_apply(pack_name, items, only_keys=None):
 
 
 def revert_one(target, log=None, restart=False):
-    """只还原这一项（取最早那份备份里记的原值）"""
+    """把这一项换回程序自带的图标
+
+    不是把备份里记着的旧值写回去：停靠栏和快捷方式清掉自定义图标，退回目标程序
+    自己的图标；系统图标删掉 HKCU 里那几条覆盖值，退回 Windows 默认的样子。
+    """
     log = log or (lambda msg: None)
-    early = packs._earliest_values()
     if target.kind == 'dock':
-        old = early['dock'].get(target.key, '')
-        T.write_dock_icon(target, old)
+        T.write_dock_icon(target, '')
         back = T.read_dock_icon(target)
-        if os.path.normcase(back or '') != os.path.normcase(old or ''):
+        if (back or '').strip():
             raise RuntimeError('注册表回读不一致（回读为「%s」）' % back)
         if target.extra.get('system') == 'recycle':
             if T.restore_theme_trash():
@@ -227,42 +229,42 @@ def revert_one(target, log=None, restart=False):
         target.applied = False
         if restart and target.status != '未处理':
             T.restart_nexus()
-        log('[还原] 停靠栏 · %s → %s' % (target.label, old or '程序自带图标'))
-        return old
+        log('[还原] 停靠栏 · %s → 程序自带图标' % target.label)
+        return ''
     if target.kind == 'system':
-        old = early['system'].get(target.key, target.extra.get('current', ''))
-        T.write_system_icon(target, old)
+        T.write_system_icon(target, '')
         back = T.read_system_icon(target)
-        if os.path.normcase(back or '') != os.path.normcase(old or ''):
+        if (back or '').strip():
             raise RuntimeError('注册表回读不一致（回读为「%s」）' % back)
         target.applied = False
         T.refresh_icon_cache()
-        log('[还原] 系统图标 · %s → %s' % (target.label, old or '系统默认'))
-        return old
+        log('[还原] 系统图标 · %s → Windows 默认图标' % target.label)
+        return ''
     f = target.extra.get('file', '')
     if not f:
         raise RuntimeError('这条快捷方式没有记录文件路径')
-    old = early['desktop'].get(f, '')
-    wr = T.write_lnk_icons([(f, old)])
+    wr = T.write_lnk_icons([(f, '')])
     if wr.get('failed'):
         raise RuntimeError(wr['failed'][0][1])
     target.applied = False
-    log('[还原] %s → %s' % (target.label, old or '程序自带图标'))
-    return old
+    log('[还原] %s → 程序自带图标' % target.label)
+    return ''
 
 
 def revert(items, log=None):
-    """按最近一次备份还原"""
+    """把停靠栏、桌面和系统图标全换回程序自带的样子"""
     log = log or (lambda msg: None)
-    path = packs.latest_backup()
-    if not path:
-        raise RuntimeError('还没有备份文件，无法还原')
-    log('使用备份：%s' % os.path.basename(path))
+    log('正在关闭 Nexus …')
     T.run_ps('Stop-Process -Name Nexus -Force -ErrorAction SilentlyContinue')
     time.sleep(2)
-    packs.restore(path, items, T.write_dock_icon, T.write_lnk_icons)
-    if any(t.extra.get('system') == 'recycle' for t in items):
-        T.restore_theme_trash()
+    failed = []
+    for t in items:
+        try:
+            revert_one(t, log=log)
+        except Exception as e:          # noqa: BLE001
+            failed.append(t.label)
+            log('[失败] %s：%s' % (t.label, e))
     T.restart_nexus()
-    log('已还原')
-    return path
+    log('已还原成程序自带图标')
+    return failed
+
