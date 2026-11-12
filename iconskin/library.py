@@ -12,8 +12,8 @@ from .jobs import Job
 TILE = 84
 COLS = 6
 
-# 这几套是基础素材和早期做过的风格，库里默认不列，勾「显示基础包和旧风格」才出来
-BASE_PACKS = ('标准版', '纯logo版', '图标库·白卡', '图标库·描边')
+# 标准版和早期做过的白卡、描边，库里默认不列，勾「显示基础包和旧风格」才出来
+BASE_PACKS = ('标准版', '图标库·白卡', '图标库·描边')
 
 
 def _pixmap(ico_path):
@@ -114,7 +114,7 @@ class LibraryDialog(QtWidgets.QDialog):
             self.buttons[text] = b
         bar.addStretch(1)
         self.chk_all = QtWidgets.QCheckBox('显示基础包和旧风格')
-        self.chk_all.setToolTip('标准版、纯 logo 版、白卡、描边这几套默认不列出来')
+        self.chk_all.setToolTip('标准版、白卡、描边这几套默认不列出来')
         self.chk_all.toggled.connect(lambda _on: self.refresh(select=self.current_pack))
         bar.addWidget(self.chk_all)
         self.btn_gen = QtWidgets.QPushButton('生成图标库')
