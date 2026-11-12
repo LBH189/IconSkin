@@ -912,10 +912,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self.on_preview()
 
     def _set_preview(self, img):
-        size = 132
-        pic = core.preview_bg(img, 'checker').resize((size, size), Image.LANCZOS)
+        # 按格子实际大小画（留 5px 给描边和圆角），别用固定 132 —— 否则图比格子大，会被裁掉一圈
+        side = max(48, min(self.lbl_before.width(), self.lbl_before.height()) - 10)
+        pic = core.preview_bg(img, 'checker').resize((side, side), Image.LANCZOS)
         data = pic.tobytes('raw', 'RGB')
-        qimg = QtGui.QImage(data, size, size, size * 3, QtGui.QImage.Format.Format_RGB888).copy()
+        qimg = QtGui.QImage(data, side, side, side * 3, QtGui.QImage.Format.Format_RGB888).copy()
         self.lbl_before.setPixmap(QtGui.QPixmap.fromImage(qimg))
 
     # ---------- 应用 / 还原 ----------

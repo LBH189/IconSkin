@@ -600,5 +600,13 @@ def checkerboard(size=256, cell=12):
 def preview_bg(img, background='dark'):
     """把透明图标合成到底图上，便于 tkinter 直接显示（无 alpha 通道）"""
     base = checkerboard() if background == 'checker' else Image.new('RGBA', (256, 256), (245, 246, 248, 255))
-    base.alpha_composite(img.convert('RGBA'))
+    src = img.convert('RGBA')
+    # 图标比底板大时（比如 512 的程序自带图标），不缩放就会被裁成左上角一块
+    if src.size != base.size:
+        src.thumbnail((base.width, base.height), Image.LANCZOS)
+        tile = Image.new('RGBA', base.size, (0, 0, 0, 0))
+        tile.paste(src, ((base.width - src.width) // 2,
+                         (base.height - src.height) // 2))
+        src = tile
+    base.alpha_composite(src)
     return base.convert('RGB')
