@@ -9,6 +9,21 @@
 选图标包 → 挑一个程序 → 预览 → 「生成到当前包」→ 右上角「应用到停靠栏 + 桌面」。
 想反悔，点「还原原图标」。
 
+## 下载与安装
+
+发布页有两个包，用哪个都行：
+
+| 文件 | 怎么用 |
+| --- | --- |
+| `IconSkin-Setup-1.0.0.exe` | 安装版。双击后依次是：许可协议（同意才能继续）→ 选择安装位置 → 附加任务（勾「在桌面上创建快捷方式」）→ 装完可勾「立刻运行」。开始菜单里会有「图标皮肤」和「卸载 图标皮肤」，桌面有图标 |
+| `IconSkin.exe` | 绿色版，双击就跑，不写安装项。图标包和备份跟在 exe 同目录，目录不可写时自动退到 `%LOCALAPPDATA%\IconSkin` |
+
+安装版默认装在 `%LOCALAPPDATA%\Programs\IconSkin`，不弹 UAC、不要管理员权限，点「浏览」可以改到任意目录。装完想卸载，走「设置 → 应用」或安装目录里的 `unins000.exe`；卸载会把安装目录一起删掉，目录里的 `packs`（图标包）和 `backups`（备份）也会没，想留就先拷出去。
+
+桌面图标建了但看不见，通常是桌面开了「隐藏桌面图标」（桌面右键 → 查看 → 显示桌面图标）。
+
+> 安装程序是用 Inno Setup 6 编译的，脚本在 `tools\installer.iss`，条款写在 `用户协议.txt`（安装时的许可协议页读的就是它）。改了版本号或换了 exe，跑一遍 `ISCC.exe tools\installer.iss` 就重新出包。
+
 ## 它能做什么
 
 | 功能 | 说明 |
@@ -193,12 +208,15 @@ python tools\check_style_packs.py   # 校验四套包完整、素材格式、真
 ```
 IconSkin\
 ├─ IconSkin.exe          打包好的单文件程序（双击即用）
+├─ 用户协议.txt          安装时的许可协议页，也是使用条款
 ├─ main.py               源码入口
 ├─ iconskin\             源码：core 抠图内核 / targets 目标读写 / packs 图标包 / apply 应用 / fixup 白图标修复 / libs 图标库生成 / app 主窗口 / library 图标库窗口 / jobs 后台线程
 ├─ assets\               程序图标
 ├─ starterpacks\         自带的两个初始包（标准版、纯logo版），首次运行会自动复制到 packs\
 ├─ packs\                你生成的图标包（<包名>\pack.json + *.ico + *.png）
 ├─ backups\              每次应用前的原图标备份（图标备份-<时间>.json）
+├─ tools\installer.iss   安装程序脚本（Inno Setup 6）
+├─ 发布\                 编译出来的安装包 IconSkin-Setup-<版本>.exe（不上传仓库）
 └─ 预览\                 界面截图、效果对比图
 ```
 
