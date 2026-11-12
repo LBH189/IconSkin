@@ -224,10 +224,9 @@ class LibraryDialog(QtWidgets.QDialog):
             return
         name = self.packs[row]['name']
         icons = packs.pack_icons(name)
-        variant = self.packs[row].get('variant', 'logo')
         self.lbl_pack.setText(name)
         self.lbl_desc.setText('%d 个图标 ｜ %s ｜ 选好回主界面点「应用」即可'
-                              % (len(icons), '纯 logo 透明底' if variant == 'logo' else '标准版底板')
+                              % (len(icons), packs.pack_kind(name))
                               if not self.pick else
                               '%d 个图标 ｜ 点一个就用在这一项上' % len(icons))
         if not icons:

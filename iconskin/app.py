@@ -649,7 +649,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for p in self.pack_list:
             if p['name'] == name:
                 self.lbl_pack.setText('%d 个图标 · %s' % (
-                    p['count'], '纯 logo' if p['variant'] == 'logo' else '标准版'))
+                    p['count'], packs.pack_kind(name)))
                 self._refresh_statuses(name)
                 return
         self.lbl_pack.setText('')

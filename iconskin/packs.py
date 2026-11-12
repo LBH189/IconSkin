@@ -119,6 +119,22 @@ def read_meta(name):
     return {}
 
 
+STYLE_LABELS = {'glass': '玻璃底板', 'neon': '霓虹发光', 'tech': '科技底板',
+                'sticker': '白卡贴纸', 'rim': '描边卡',
+                'logo': '纯 logo 透明底', 'standard': '标准版底板'}
+
+
+def pack_kind(name):
+    """这一套大致长什么样，给界面上写一句人话"""
+    meta = read_meta(name)
+    if meta.get('variant') == 'standard' or name == '标准版':
+        return '标准版底板'
+    for it in meta.get('items', []) or []:
+        if isinstance(it, dict) and it.get('style'):
+            return STYLE_LABELS.get(it['style'], it['style'])
+    return '标准版底板' if meta.get('variant') == 'standard' else '纯 logo 透明底'
+
+
 def write_meta(name, meta):
     os.makedirs(pack_path(name), exist_ok=True)
     with open(os.path.join(pack_path(name), 'pack.json'), 'w', encoding='utf-8') as fh:
