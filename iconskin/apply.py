@@ -13,7 +13,11 @@ from . import targets as T
 
 def resolve_icon_for(target, icons, groups, pack_name=None):
     """先在包内按名字找，再按同一程序的其它入口换名字找；
-    系统图标单独走一套：保证那五项风格一致，不和包里的单张图标混搭"""
+    系统图标单独走一套：保证那五项风格一致，不和包里的单张图标混搭。
+    单项自己换过的图标（custom 目录）优先，图标库本身不改。"""
+    custom = packs.custom_icon(target)
+    if custom:
+        return custom
     if target.kind == 'system':
         return T.system_icon_path(target, icons, pack_name)
     ico = packs.find_icon(icons, target.icon_name)

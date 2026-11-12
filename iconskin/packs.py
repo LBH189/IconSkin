@@ -50,6 +50,32 @@ def backups_dir():
     return p
 
 
+def custom_dir():
+    """单个目标自己换上的图标放这里——图标库是只读的，不往里写"""
+    p = os.path.join(data_root(), 'custom')
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
+def _safe_name(name):
+    bad = '<>:"/\\|?*'
+    out = ''.join('_' if (ch in bad or ord(ch) < 32) else ch for ch in (name or '')).strip(' .')
+    return out or 'icon'
+
+
+def custom_icon_stem(target):
+    return _safe_name(target.icon_name)
+
+
+def custom_icon_path(target):
+    return os.path.join(custom_dir(), custom_icon_stem(target) + '.ico')
+
+
+def custom_icon(target):
+    p = custom_icon_path(target)
+    return p if os.path.exists(p) else None
+
+
 def bundled_dir():
     """随程序一起携带的初始图标包"""
     if getattr(sys, 'frozen', False):
@@ -184,6 +210,11 @@ def import_images(paths, pack_name=None, params=None, log=None):
         name = image_icon_name(path)
         if not name:
             fail.append((os.path.basename(path), '文件名是空的'))
+            continue
+        if os.path.exists(os.path.join(pack_path(pack_name), _safe_name(name) + '.ico')):
+            # 图标库只读：同名图标已存在就不动它
+            fail.append((os.path.basename(path), '库里已有「%s」，没有覆盖' % name))
+            log('[跳过] %s：库里已有同名图标「%s」，原样保留' % (os.path.basename(path), name))
             continue
         try:
             img = Image.open(path)
@@ -429,19 +460,20 @@ def import_pack(zip_path, rename=None, params=None, log=None):
                         except OSError:
                             pass
 
-            if not os.path.exists(os.path.join(staging, 'pack.json')):
-                write_meta(pack_name, {'name': pack_name, 'variant': 'logo', 'items': []})
+            # 图标库只读：同名包不覆盖，另起一个「名字 (2)」
+            if os.path.isdir(pack_path(pack_name)):
+                base = pack_name
+                n = 2
+                while os.path.isdir(pack_path('%s (%d)' % (base, n))):
+                    n += 1
+                pack_name = '%s (%d)' % (base, n)
+                log('库里已经有「%s」，这次导入成「%s」，原来那套没动' % (base, pack_name))
 
-            target = pack_path(pack_name)
-            old = None
-            if os.path.isdir(target):
-                old = pack_path('.old-%s-%d' % (time.strftime('%H%M%S'), os.getpid()))
-                if os.path.isdir(old):
-                    shutil.rmtree(old)
-                shutil.move(target, old)
-            shutil.move(staging, target)
-            if old and os.path.isdir(old):
-                shutil.rmtree(old, ignore_errors=True)
+            if not os.path.exists(os.path.join(staging, 'pack.json')):
+                with open(os.path.join(staging, 'pack.json'), 'w', encoding='utf-8') as fh:
+                    json.dump({'name': pack_name, 'variant': 'logo', 'items': []},
+                              fh, ensure_ascii=False, indent=2)
+            shutil.move(staging, pack_path(pack_name))
         except Exception:
             shutil.rmtree(staging, ignore_errors=True)
             raise

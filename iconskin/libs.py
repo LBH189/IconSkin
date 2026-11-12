@@ -418,7 +418,10 @@ def _load_logo(ico_path):
 
 
 def build_library(style, source_pack=None, log=None, overwrite=False):
-    """按风格生成整包图标，返回 (包名, 生成数量)"""
+    """按风格生成整包图标，返回 (包名, 生成数量)
+
+    图标库只读：已经存在的同名 ico 一律不动，只补缺的那些。
+    """
     log = log or (lambda msg: None)
     if style not in BUILDERS:
         raise ValueError('没有这种风格：%s' % style)
@@ -432,15 +435,16 @@ def build_library(style, source_pack=None, log=None, overwrite=False):
         raise RuntimeError('源图标包「%s」是空的' % source_pack)
 
     dest = packs.pack_path(pack_name)
-    if os.path.isdir(dest) and overwrite:
-        shutil.rmtree(dest)
-    os.makedirs(dest, exist_ok=True)
     if not os.path.isdir(dest):
         packs.create_pack(pack_name, 'logo')
+    existing = packs.pack_icons(pack_name)
 
     builder = BUILDERS[style]
-    ok = 0
+    ok = skipped = 0
     for name, ico in sorted(src_icons.items()):
+        if name in existing:
+            skipped += 1
+            continue
         try:
             logo = _load_logo(ico)
             if style == 'abstract':
@@ -453,5 +457,7 @@ def build_library(style, source_pack=None, log=None, overwrite=False):
             ok += 1
         except Exception as exc:
             log('[跳过] %s：%s' % (name, exc))
+    if skipped:
+        log('「%s」里已有 %d 个图标，原样保留没动' % (pack_name, skipped))
     log('已生成 %d 个图标' % ok)
     return pack_name, ok

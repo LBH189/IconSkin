@@ -341,6 +341,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bar2.addWidget(self.btn_fix)
         self.btn_lib = QtWidgets.QPushButton('生成图标库')
         self.btn_lib.clicked.connect(self.on_build_lib)
+        self.btn_lib.setToolTip('按风格补齐库里缺的图标；库里已经有的图标一律不动')
         bar2.addWidget(self.btn_lib)
         hint2 = QtWidgets.QLabel('白图标＝图标缓存坏了 / 图标文件被删 / 程序本身没图标')
         hint2.setObjectName('muted')
@@ -670,8 +671,9 @@ class MainWindow(QtWidgets.QMainWindow):
             t = self._target_at(r)
             if not t:
                 continue
-            ico = T.system_icon_path(t, icons, pack_name) if t.kind == 'system' else (
-                packs.find_icon(icons, t.icon_name) if icons else None)
+            ico = (packs.custom_icon(t)
+                   or (T.system_icon_path(t, icons, pack_name) if t.kind == 'system' else (
+                       packs.find_icon(icons, t.icon_name) if icons else None)))
             item = self.table.item(r, 3)
             if ico and self._in_system(t, ico):
                 text, color = '已写入', '#5ad19a'
@@ -1113,7 +1115,7 @@ class MainWindow(QtWidgets.QMainWindow):
             last = ''
             for k in keys:
                 log('正在生成：%s' % dict((s[0], s[1]) for s in libs.STYLES)[k])
-                last, count = libs.build_library(k, log=log, overwrite=True)
+                last, count = libs.build_library(k, log=log)
                 log('「%s」完成，共 %d 个' % (last, count))
             return last
 
@@ -1186,16 +1188,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if not os.path.exists(ico):
             QtWidgets.QMessageBox.warning(self, '图没了', '这张图标文件不见了：%s' % ico)
             return
-        dst = os.path.join(packs.pack_path(pack_name), t.icon_name + '.ico')
 
         def work(log=None):
-            if not os.path.isdir(packs.pack_path(pack_name)):
-                packs.create_pack(pack_name, 'logo')
-            shutil.copyfile(ico, dst)
-            packs.add_item_to_meta(pack_name, {
-                'name': t.icon_name, 'label': t.label, 'source': ico,
-                'mode': 'fromlib', 'note': '取自 %s / %s' % (src_pack, icon_name),
-                'custom': True})
+            # 图标库只读：换图标只写进 custom 目录，不改库里那张
+            shutil.copyfile(ico, packs.custom_icon_path(t))
             log('[更改] %s ← %s / %s' % (t.label, src_pack, icon_name))
             return A.apply_pack(pack_name, [t], only_keys={t.key}, log=log)
 
@@ -1223,15 +1219,11 @@ class MainWindow(QtWidgets.QMainWindow):
         params = self.current_params()
 
         def work(log=None):
-            if not os.path.isdir(packs.pack_path(pack_name)):
-                packs.create_pack(pack_name, 'logo')
             img, note = image_to_icon(path, params)
             if img is None:
                 raise RuntimeError('读不出这张图：%s' % path)
-            core.save_icon(img, packs.pack_path(pack_name), t.icon_name)
-            packs.add_item_to_meta(pack_name, {
-                'name': t.icon_name, 'label': t.label, 'source': path,
-                'mode': 'change', 'note': '拖图换的图标', 'custom': True})
+            # 图标库只读：这张图只给当前这项用，写进 custom 目录
+            core.save_icon(img, packs.custom_dir(), packs.custom_icon_stem(t))
             log('[更改] %s ← %s ｜ %s' % (t.label, os.path.basename(path), note))
             return A.apply_pack(pack_name, [t], only_keys={t.key}, log=log)
 
