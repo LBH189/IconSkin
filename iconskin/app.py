@@ -20,13 +20,6 @@ from . import targets as T
 from .jobs import Job
 from .library import LibraryDialog
 
-MODES = [
-    ('auto', '自动判断（推荐）'),
-    ('tolerance', '按色差抠底板'),
-    ('standard', '标准版（保留品牌底板）'),
-    ('keep', '只做透明，不抠底板'),
-]
-
 QSS = """
 QWidget { background:#14161d; color:#e8ecf5; font-family:"Microsoft YaHei UI"; font-size:13px; }
 QLabel { background:transparent; }
@@ -179,6 +172,73 @@ class TargetTable(QtWidgets.QTableWidget):
         event.acceptProposedAction()
 
 
+class UploadBox(QtWidgets.QFrame):
+    """预览下方那块空框：把任意图片拖进来，或点一下选图，自动转成 ico"""
+    files_dropped = QtCore.Signal(list)
+    clicked = QtCore.Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName('upload')
+        self.setAcceptDrops(True)
+        self.setCursor(QtGui.QCursor(QtCore.Qt.CursorShape.PointingHandCursor))
+        self.setMinimumHeight(104)
+        self.setStyleSheet(
+            'QFrame#upload { background:#1a1e27; border:1px dashed #3b465c;'
+            ' border-radius:10px; }'
+            'QFrame#upload:hover { border-color:#5b8cff; background:#1d2534; }')
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(10, 10, 10, 10)
+        lay.setSpacing(5)
+        lay.addStretch(1)
+        self.lbl_main = QtWidgets.QLabel('在此处上传图片')
+        self.lbl_main.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
+        self.lbl_main.setStyleSheet('font-size:14px; color:#cfd8ea; background:transparent;')
+        lay.addWidget(self.lbl_main)
+        self.lbl_hint = QtWidgets.QLabel('png / jpg / bmp / webp / gif / ico 都行，自动转成 ico')
+        self.lbl_hint.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
+        self.lbl_hint.setWordWrap(True)
+        self.lbl_hint.setStyleSheet('font-size:11px; color:#79839a; background:transparent;')
+        lay.addWidget(self.lbl_hint)
+        lay.addStretch(1)
+        self.setToolTip('拖一张图进来，或点一下选图；换的是左侧选中的那一项')
+
+    @staticmethod
+    def _paths(event):
+        md = event.mimeData()
+        if not md.hasUrls():
+            return []
+        out = []
+        for u in md.urls():
+            p = u.toLocalFile()
+            if p and os.path.isfile(p) and p.lower().endswith(packs.IMAGE_EXTS + ('.ico',)):
+                out.append(p)
+        return out
+
+    def dragEnterEvent(self, event):
+        if self._paths(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        if self._paths(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        paths = self._paths(event)
+        if not paths:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self.files_dropped.emit(paths)
+
+    def mouseReleaseEvent(self, event):
+        self.clicked.emit()
+
+
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
@@ -225,7 +285,7 @@ class MainWindow(QtWidgets.QMainWindow):
         title_box = QtWidgets.QVBoxLayout()
         t = QtWidgets.QLabel('图标皮肤')
         t.setObjectName('title')
-        s = QtWidgets.QLabel('把软件图标抠成透明底，一键换到停靠栏和桌面')
+        s = QtWidgets.QLabel('拖一张图进来变成图标，换到停靠栏、桌面和系统图标')
         s.setObjectName('subtitle')
         title_box.addWidget(t)
         title_box.addWidget(s)
@@ -285,8 +345,8 @@ class MainWindow(QtWidgets.QMainWindow):
         root.addLayout(split, 1)
 
         # 左：目标列表
-        self.table = TargetTable(0, 5)
-        self.table.setHorizontalHeaderLabels(['名称', '来源', '图标名', '状态', '更换'])
+        self.table = TargetTable(0, 4)
+        self.table.setHorizontalHeaderLabels(['名称', '来源', '图标名', '状态'])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -297,14 +357,15 @@ class MainWindow(QtWidgets.QMainWindow):
         hh.setDefaultAlignment(QtCore.Qt.AlignmentFlag.AlignLeft
                                | QtCore.Qt.AlignmentFlag.AlignVCenter)
         hh.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
-        for i in (1, 2, 3, 4):
+        for i in (1, 2, 3):
             hh.setSectionResizeMode(i, QtWidgets.QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(1, 104)
-        self.table.setColumnWidth(2, 186)
-        self.table.setColumnWidth(3, 88)
-        self.table.setColumnWidth(4, 84)
+        self.table.setColumnWidth(1, 112)
+        self.table.setColumnWidth(2, 196)
+        self.table.setColumnWidth(3, 96)
         self.table.itemSelectionChanged.connect(self._on_select)
         self.table.files_dropped.connect(self.on_drop_files)
+        self.table.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._table_menu)
         split.addWidget(self.table, 1)
 
         # 右：预览卡片（上面可滚动，操作按钮固定在下方）
@@ -339,49 +400,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_note.setMinimumHeight(30)
         v.addWidget(self.lbl_note)
 
-        v.addWidget(self._strong('处理方式'))
-        self.mode_group = QtWidgets.QButtonGroup(self)
-        for i, (val, text) in enumerate(MODES):
-            rb = QtWidgets.QRadioButton(text)
-            rb.setProperty('mode', val)
-            if i == 0:
-                rb.setChecked(True)
-            self.mode_group.addButton(rb, i)
-            rb.toggled.connect(self._on_mode)
-            v.addWidget(rb)
-
-        tolrow = QtWidgets.QHBoxLayout()
-        tolrow.setSpacing(8)
-        self.lbl_tol_cap = QtWidgets.QLabel('底板色差')
-        tolrow.addWidget(self.lbl_tol_cap)
-        self.slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        self.slider.setRange(20, 90)
-        self.slider.setValue(45)
-        self.slider.setMinimumWidth(110)
-        self.slider.valueChanged.connect(lambda x: self.lbl_tol.setText(str(x)))
-        self.slider.valueChanged.connect(self._schedule_preview)
-        tolrow.addWidget(self.slider, 1)
-        self.lbl_tol = QtWidgets.QLabel('45')
-        self.lbl_tol.setObjectName('muted')
-        self.lbl_tol.setMinimumWidth(24)
-        self.lbl_tol.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight
-                                  | QtCore.Qt.AlignmentFlag.AlignVCenter)
-        tolrow.addWidget(self.lbl_tol)
-        v.addLayout(tolrow)
-        self.lbl_tol_hint = QtWidgets.QLabel('仅「按色差抠底板」可调')
-        self.lbl_tol_hint.setObjectName('muted')
-        self.lbl_tol_hint.setStyleSheet('font-size:11px;')
-        v.addWidget(self.lbl_tol_hint)
-        self.slider.setEnabled(False)
-        self.lbl_tol_cap.setObjectName('muted')
-        self.lbl_tol.setObjectName('muted')
-        self._on_mode()
-
-        tip = QtWidgets.QLabel('「自动判断」适合多数图标；同色系改用「标准版」。'
-                               '换处理方式或拖动色差，预览会立刻跟着变。')
-        tip.setObjectName('muted')
-        tip.setWordWrap(True)
-        v.addWidget(tip)
+        # 拖图换图标：把 png / jpg / bmp / webp / gif / ico 拖进来，自动转成 ico
+        self.upload = UploadBox()
+        self.upload.files_dropped.connect(self.on_drop_icon)
+        self.upload.clicked.connect(self.on_pick_icon)
+        v.addWidget(self.upload)
 
         v.addSpacing(4)
         v.addStretch(1)
@@ -389,15 +412,6 @@ class MainWindow(QtWidgets.QMainWindow):
 
         box = QtWidgets.QVBoxLayout()
         box.setSpacing(6)
-        row_b = QtWidgets.QHBoxLayout()
-        row_b.setSpacing(6)
-        b1 = QtWidgets.QPushButton('预览这一项')
-        b1.clicked.connect(self.on_preview)
-        row_b.addWidget(b1, 1)
-        b_custom = QtWidgets.QPushButton('自定义图标…')
-        b_custom.clicked.connect(self.on_custom_icon)
-        row_b.addWidget(b_custom, 1)
-        box.addLayout(row_b)
         row_c = QtWidgets.QHBoxLayout()
         row_c.setSpacing(6)
         b2 = QtWidgets.QPushButton('生成到当前包（所选）')
@@ -610,7 +624,6 @@ class MainWindow(QtWidgets.QMainWindow):
             ic.setForeground(QtGui.QBrush(QtGui.QColor('#a9b2c6')))
             self.table.setItem(r, 2, ic)
             self.table.setItem(r, 3, QtWidgets.QTableWidgetItem(t.status))
-            self.table.setCellWidget(r, 4, self._change_cell(t))
         self.write_log('扫描完成：%d 个目标' % len(self.targets))
         self._log_data_dir()
         if paired_groups:
@@ -665,7 +678,7 @@ class MainWindow(QtWidgets.QMainWindow):
             t = self._target_at(r)
             if not t:
                 continue
-            ico = T.system_icon_path(t, icons) if t.kind == 'system' else (
+            ico = T.system_icon_path(t, icons, pack_name) if t.kind == 'system' else (
                 packs.find_icon(icons, t.icon_name) if icons else None)
             item = self.table.item(r, 3)
             if ico and self._in_system(t, ico):
@@ -741,46 +754,10 @@ class MainWindow(QtWidgets.QMainWindow):
             item = self.table.item(r, 0)
             hidden = bool(text) and text not in item.text().lower()
             self.table.setRowHidden(r, hidden)
-            cell = self.table.cellWidget(r, 4)
-            if cell is not None:
-                cell.setVisible(not hidden)
-
-    def _change_cell(self, t):
-        holder = QtWidgets.QWidget()
-        holder.setStyleSheet('background:transparent;')
-        h = QtWidgets.QHBoxLayout(holder)
-        h.setContentsMargins(1, 1, 1, 1)
-        b = QtWidgets.QPushButton('更改')
-        b.setObjectName('mini')
-        # holder 的透明样式会作用到子控件，这里给按钮单独的样式盖回去
-        b.setStyleSheet('QPushButton { background:#242833; border:1px solid #2e3442;'
-                        ' border-radius:6px; padding:2px 8px; font-size:12px; color:#dfe6f5; }'
-                        'QPushButton:hover { background:#2e3546; border-color:#3f4a60; }'
-                        'QPushButton:pressed { background:#333a4c; }')
-        b.setToolTip('从图标库挑一张 / 选本机图片，也可以直接把 png、jpg、ico 拖到这一行')
-        b.setFixedSize(56, 24)
-        b.clicked.connect(lambda _c=False, key=t.key: self.on_change_icon(key))
-        h.addWidget(b, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
-        return holder
 
     # ---------- 参数与预览 ----------
     def current_params(self):
-        mode = self.mode_group.checkedButton().property('mode')
-        if mode == 'auto':
-            return core.Params('logo', None, 22)
-        if mode == 'tolerance':
-            v = self.slider.value()
-            return core.Params('logo', float(v), v)
-        if mode == 'standard':
-            return core.Params('standard', False, 22)
-        return core.Params('keep', False, 22)
-
-    def _on_mode(self):
-        btn = self.mode_group.checkedButton()
-        on = btn.property('mode') == 'tolerance'
-        self.slider.setEnabled(on)
-        self.lbl_tol_hint.setVisible(not on)
-        self._schedule_preview()
+        return core.Params('logo', None, 22)
 
     def _on_select(self):
         if len(self.selected_targets()) == 1:
@@ -810,21 +787,30 @@ class MainWindow(QtWidgets.QMainWindow):
         if t.kind == 'system':
             pack_name = self.current_pack()
             icons = packs.pack_icons(pack_name) if pack_name else {}
-            ico = T.system_icon_path(t, icons)
+            ico = T.system_icon_path(t, icons, pack_name)
             builtin = bool(ico) and 'sysicons' in os.path.normcase(ico)
             blank = Image.new('RGBA', (256, 256), (0, 0, 0, 0))
+            before = blank
+            cur = (t.extra.get('current') or '').split(',')[0].strip()
+            if cur and os.path.exists(cur):
+                try:
+                    with Image.open(cur) as im:
+                        im.load()
+                        before = im.convert('RGBA').resize((256, 256), Image.LANCZOS)
+                except OSError:
+                    before = blank
             if ico and os.path.exists(ico):
                 with Image.open(ico) as im:
                     im.load()
                     after = im.convert('RGBA').resize((256, 256), Image.LANCZOS)
-                self._set_preview(blank, after)
+                self._set_preview(before, after)
                 self.lbl_note.setText('系统图标：%s「%s」，应用后写进注册表｜当前值 %s'
                                       % ('程序自带（五项统一这一套）' if builtin else '包里已有',
                                          t.icon_name,
                                          t.extra.get('current') or '系统默认'))
             else:
-                self._set_preview(blank, blank)
-                self.lbl_note.setText('系统图标：没有可用的「%s」，点「更改」挑一张'
+                self._set_preview(before, blank)
+                self.lbl_note.setText('系统图标：还没有可用的「%s」，把图拖进下面的框里'
                                       '｜当前值 %s'
                                       % (t.icon_name, t.extra.get('current') or '系统默认'))
             return
@@ -882,7 +868,7 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.information(self, '提示', '先在左侧选中要生成的项目')
             return
         params = self.current_params()
-        mode = self.mode_group.checkedButton().property('mode')
+        mode = 'auto'
 
         def work(log=None):
             ok = fail = 0
@@ -1112,67 +1098,42 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._start(work, done)
 
-    # ---------- 自定义图标 ----------
-    def on_custom_icon(self):
+    # ---------- 拖图换图标（右侧预览框） ----------
+    def on_drop_icon(self, paths):
         sel = self.selected_targets()
-        if not sel:
+        if len(sel) != 1:
+            self.write_log('先在左侧选中要换图标的那一项，再拖图进来')
+            return
+        if len(paths) > 1:
+            self.write_log('一次只换一项，多个文件里只用了 %s' % os.path.basename(paths[0]))
+        self._apply_image_to(sel[0], paths[0])
+
+    def on_pick_icon(self):
+        sel = self.selected_targets()
+        if len(sel) != 1:
             QtWidgets.QMessageBox.information(self, '提示', '先在左侧选中要换图标的那一项')
             return
         t = sel[0]
         path, _f = QtWidgets.QFileDialog.getOpenFileName(
-            self, '选一张图或 ico 当「%s」的图标' % t.label, '',
-            '图片 (*.png *.jpg *.jpeg *.bmp *.webp *.ico);;所有文件 (*.*)')
-        if not path:
+            self, '选一张图当「%s」的图标' % t.label, '',
+            '图片 (*.png *.jpg *.jpeg *.bmp *.webp *.gif *.ico);;所有文件 (*.*)')
+        if path:
+            self._apply_image_to(t, path)
+
+    # ---------- 单项更换图标（右键菜单） ----------
+    def _table_menu(self, pos):
+        t = self._target_at(self.table.rowAt(pos.y()))
+        if t is None:
             return
-        pack_name = self.current_pack()
-        if not pack_name:
-            QtWidgets.QMessageBox.information(self, '提示', '先选一个图标包')
-            return
+        self._change_menu(t)
 
-        box = QtWidgets.QMessageBox(self)
-        box.setWindowTitle('自定义图标')
-        box.setText('把「%s」的图标换成这张图？' % os.path.basename(path))
-        box.setInformativeText('会以图标名「%s」存进「%s」，同名图标会被覆盖。' % (
-            t.icon_name, pack_name))
-        b_store = box.addButton('只存进图标包',
-                                QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-        b_apply = box.addButton('存进并立即应用这一项',
-                                QtWidgets.QMessageBox.ButtonRole.ActionRole)
-        box.addButton('取消', QtWidgets.QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked not in (b_store, b_apply):
-            return
-        do_apply = clicked is b_apply
-        params = self.current_params()
-
-        def work(log=None):
-            img, note = image_to_icon(path, params)
-            if img is None:
-                raise RuntimeError('读不出这张图：%s' % path)
-            core.save_icon(img, packs.pack_path(pack_name), t.icon_name)
-            packs.add_item_to_meta(pack_name, {
-                'name': t.icon_name, 'label': t.label, 'source': path,
-                'mode': 'custom', 'note': '自定义图标'})
-            log('[自定义] %s ← %s ｜ %s' % (t.label, os.path.basename(path), note))
-            if do_apply:
-                res = A.apply_pack(pack_name, [t], only_keys={t.key}, log=log)
-                return res
-            return None
-
-        def done(res):
-            self._end_busy()
-            self.reload_packs(pack_name)
-            if res:
-                self.write_log('已把「%s」的自定义图标应用到该目标' % t.label)
-
-        self._start(work, done)
-
-    # ---------- 单项更换图标（列表里的「更改」按钮 / 拖放） ----------
     def on_change_icon(self, key):
         t = next((x for x in self.targets if x.key == key), None)
         if t is None:
             return
+        self._change_menu(t)
+
+    def _change_menu(self, t):
         menu = QtWidgets.QMenu(self)
         a_lib = menu.addAction('从图标库里挑一张…')
         a_file = menu.addAction('选本机图片或 ico…')
@@ -1228,7 +1189,8 @@ class MainWindow(QtWidgets.QMainWindow):
             shutil.copyfile(ico, dst)
             packs.add_item_to_meta(pack_name, {
                 'name': t.icon_name, 'label': t.label, 'source': ico,
-                'mode': 'fromlib', 'note': '取自 %s / %s' % (src_pack, icon_name)})
+                'mode': 'fromlib', 'note': '取自 %s / %s' % (src_pack, icon_name),
+                'custom': True})
             log('[更改] %s ← %s / %s' % (t.label, src_pack, icon_name))
             return A.apply_pack(pack_name, [t], only_keys={t.key}, log=log)
 
@@ -1264,15 +1226,17 @@ class MainWindow(QtWidgets.QMainWindow):
             core.save_icon(img, packs.pack_path(pack_name), t.icon_name)
             packs.add_item_to_meta(pack_name, {
                 'name': t.icon_name, 'label': t.label, 'source': path,
-                'mode': 'change', 'note': '列表里直接换的图标'})
+                'mode': 'change', 'note': '拖图换的图标', 'custom': True})
             log('[更改] %s ← %s ｜ %s' % (t.label, os.path.basename(path), note))
             return A.apply_pack(pack_name, [t], only_keys={t.key}, log=log)
 
         def done(res):
             self._end_busy()
             self.reload_packs(pack_name)
-            self.write_log('「%s」的图标已换成 %s（已自动转成多尺寸 ico）'
+            self.write_log('「%s」的图标已换成 %s（已转成多尺寸 ico 并写入）'
                            % (t.label, os.path.basename(path)))
+            self._refresh_statuses(pack_name)
+            self.on_preview()
 
         self.write_log('正在把 %s 转成图标并应用 …' % os.path.basename(path))
         self._start(work, done)

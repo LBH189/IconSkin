@@ -705,20 +705,33 @@ def fallback_icon(t):
     return p if os.path.exists(p) else ''
 
 
-def system_icon_path(t, icons):
+def _is_custom_icon(pack_name, icon_name):
+    """这一项在包里是不是被手动指定过（拖图 / 从图标库里挑）"""
+    if not pack_name:
+        return False
+    from . import packs as P
+    try:
+        meta = P.read_meta(pack_name)
+    except Exception:      # noqa: BLE001
+        return False
+    for it in (meta.get('items') or []):
+        if it.get('name') == icon_name and it.get('custom'):
+            return True
+    return False
+
+
+def system_icon_path(t, icons, pack_name=None):
     """系统图标用哪张图。
 
-    这一族五张必须一个样，所以默认用自带的统一那套；
-    只有图标包里五张齐全（有人特意画了一整族）时才用包里的。
+    这一族五张得一个样，所以默认用自带那套统一图标；
+    包里五张齐全（有人特意画了一整族），或者这一项自己拖过图，才用包里的。
     """
     if t.kind != 'system':
         return ''
     from . import packs
-    names = [x[1] for x in SYSTEM_ICONS]
-    if icons and all(packs.find_icon(icons, n) for n in names):
-        p = packs.find_icon(icons, t.icon_name)
-        if p:
-            return p
+    p = packs.find_icon(icons, t.icon_name)
+    if p and (_is_custom_icon(pack_name, t.icon_name) or system_set_complete(icons)):
+        return p
     return fallback_icon(t)
 
 

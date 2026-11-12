@@ -11,11 +11,11 @@ from . import packs
 from . import targets as T
 
 
-def resolve_icon_for(target, icons, groups):
+def resolve_icon_for(target, icons, groups, pack_name=None):
     """先在包内按名字找，再按同一程序的其它入口换名字找；
     系统图标单独走一套：保证那五项风格一致，不和包里的单张图标混搭"""
     if target.kind == 'system':
-        return T.system_icon_path(target, icons)
+        return T.system_icon_path(target, icons, pack_name)
     ico = packs.find_icon(icons, target.icon_name)
     if ico:
         return ico
@@ -185,7 +185,7 @@ def plan_apply(pack_name, items, only_keys=None):
     picked = [t for t in items if only_keys is None or t.key in only_keys]
     dock, lnk, missing, blocked, sys = [], [], [], [], []
     for t in picked:
-        ico = resolve_icon_for(t, icons, groups)
+        ico = resolve_icon_for(t, icons, groups, pack_name)
         if not ico:
             missing.append(t.label)
             continue

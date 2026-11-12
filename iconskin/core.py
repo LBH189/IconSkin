@@ -380,7 +380,7 @@ def cut_image(img, p=None):
                 cand = _flood_remove(cur, col, t, seeds, hard=True)
                 after = _opaque_ratio(cand)
                 if after < 0.05:
-                    note = '图形快被抠光了，已放弃（换「标准版」或「只做透明」）'
+                    note = '图里几乎全是底色，抠完就空了，已保留原图'
                     cur = None
                     break
                 gained = prev - after
@@ -399,12 +399,12 @@ def cut_image(img, p=None):
             if seeds:
                 out = _flood_remove_gradient(img, seeds, step=12)
                 if before > 0.2 and _opaque_ratio(out) < 0.05:
-                    note = '图形快被抠光了，已放弃（换「标准版」或「只做透明」）'
+                    note = '图里几乎全是底色，抠完就空了，已保留原图'
                 else:
                     img = out
                     note = '底板是渐变或复杂底色，按渐变泛洪抠掉'
             else:
-                note = '底面颜色太花，找不到干净的底板，建议换「标准版」或手动修图'
+                note = '底面颜色太花，找不到整块底板，只做了裁边'
     else:
         info = _plate_info(img, p)
         if info:
@@ -423,7 +423,7 @@ def cut_image(img, p=None):
             if _border_transparent_ratio(img) > p.alpha_on_border:
                 note = '本身已带透明，只做裁边规整'
             else:
-                note = '图形快被抠光了，已放弃（换「标准版」或「只做透明」）'
+                note = '图里几乎全是底色，抠完就空了，已保留原图'
         else:
             img = out
 
@@ -439,7 +439,7 @@ def cut_image(img, p=None):
 
     if note == '本身已带透明，仅裁边规整' and \
             _border_transparent_ratio(img) <= p.alpha_on_border:
-        note = '没找到能整块抠掉的底板，只做裁边（可试「按色差抠底板」）'
+        note = '没找到能整块抠掉的底板，只做了裁边'
 
     bbox = img.getchannel('A').getbbox()
     if bbox:
