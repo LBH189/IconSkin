@@ -200,7 +200,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pv_timer.timeout.connect(self._preview_now)
         self._src_cache = {}        # 目标 key -> (原图, 说明)，避免每拖一格都去读 exe
 
+        # 界面状态记忆：窗口位置、上次用的图标包、关闭窗口时是收托盘还是退出
+        self.settings = QtCore.QSettings('IconSkin', 'IconSkin')
+        self._quitting = False
+        self.close_to_tray = self.settings.value('ui/close_to_tray', True, type=bool)
+        self._tray_hint_shown = self.settings.value('ui/tray_hint_shown', False, type=bool)
+        geo = self.settings.value('ui/geometry')
+        if geo is not None:
+            self.restoreGeometry(geo)
+
         self._build()
+        self._build_tray()
         QtCore.QTimer.singleShot(60, self.scan_targets)
 
     # ---------- 界面 ----------
@@ -436,6 +446,101 @@ class MainWindow(QtWidgets.QMainWindow):
         box.setContentsMargins(0, 0, 0, 0)
         return w
 
+    # ---------- 托盘 ----------
+    def _build_tray(self):
+        """托盘常驻：不开着大窗口也能直接应用/还原（学 TranslucentTB、LinkEcho 的轻交互）"""
+        self.tray = None
+        if not QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():
+            self.close_to_tray = False
+            return
+        icon = QtGui.QIcon(packs.asset_path('app.ico'))
+        self.tray = QtWidgets.QSystemTrayIcon(icon, self)
+        self.tray.setToolTip('图标皮肤 IconSkin')
+        menu = QtWidgets.QMenu()
+        act_show = menu.addAction('显示主界面')
+        act_show.triggered.connect(self._show_from_tray)
+        menu.addSeparator()
+        act_apply = menu.addAction('应用到停靠栏 + 桌面')
+        act_apply.triggered.connect(lambda: self._tray_then(self.on_apply))
+        act_lib = menu.addAction('换一套图标库 …')
+        act_lib.triggered.connect(lambda: self._tray_then(self.open_library))
+        act_fix = menu.addAction('一键修复白图标')
+        act_fix.triggered.connect(lambda: self._tray_then(self.on_fix_icons))
+        act_back = menu.addAction('还原原图标')
+        act_back.triggered.connect(lambda: self._tray_then(self.on_revert))
+        menu.addSeparator()
+        self.act_close_tray = menu.addAction('关闭窗口时收进托盘')
+        self.act_close_tray.setCheckable(True)
+        self.act_close_tray.setChecked(bool(self.close_to_tray))
+        self.act_close_tray.toggled.connect(self._set_close_to_tray)
+        act_quit = menu.addAction('退出')
+        act_quit.triggered.connect(self._quit_app)
+        self.tray.setContextMenu(menu)
+        self.tray.activated.connect(self._on_tray_activated)
+        self.tray.show()
+
+    def _on_tray_activated(self, reason):
+        if reason in (QtWidgets.QSystemTrayIcon.ActivationReason.Trigger,
+                      QtWidgets.QSystemTrayIcon.ActivationReason.DoubleClick):
+            self._show_from_tray()
+
+    def _show_from_tray(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _tray_then(self, fn):
+        """托盘点快捷操作时先把窗口带回来，免得对话框孤零零弹在桌面上"""
+        self._show_from_tray()
+        fn()
+
+    def _set_close_to_tray(self, on):
+        self.close_to_tray = bool(on)
+        self.settings.setValue('ui/close_to_tray', self.close_to_tray)
+
+    def _save_ui_state(self):
+        try:
+            self.settings.setValue('ui/geometry', self.saveGeometry())
+            self.settings.setValue('ui/last_pack', self.current_pack() or '')
+        except Exception:       # noqa: BLE001
+            pass
+
+    def _stop_jobs(self):
+        """退出前等后台线程收尾：QThread 还在跑就被销毁，进程会以 0xC0000409 退出"""
+        for j in list(getattr(self, 'jobs', [])):
+            try:
+                if j.isRunning():
+                    j.wait(5000)
+            except Exception:       # noqa: BLE001
+                pass
+        self.jobs = []
+
+    def _quit_app(self):
+        self._quitting = True
+        self._save_ui_state()
+        if self.tray is not None:
+            self.tray.hide()
+        self._stop_jobs()
+        QtWidgets.QApplication.quit()
+
+    def closeEvent(self, event):
+        keep = (self.tray is not None and self.close_to_tray
+                and not self._quitting)
+        self._save_ui_state()
+        if not keep:
+            self._stop_jobs()
+            super().closeEvent(event)
+            return
+        event.ignore()
+        self.hide()
+        if not self._tray_hint_shown:
+            self.tray.showMessage(
+                '图标皮肤',
+                '窗口已收进托盘；右键托盘图标可以应用图标、换图标库或退出。',
+                QtWidgets.QSystemTrayIcon.MessageIcon.Information, 4000)
+            self._tray_hint_shown = True
+            self.settings.setValue('ui/tray_hint_shown', True)
+
     # ---------- 日志 ----------
     def write_log(self, msg):
         self.log.appendPlainText(msg)
@@ -512,11 +617,17 @@ class MainWindow(QtWidgets.QMainWindow):
     # ---------- 图标包 ----------
     def reload_packs(self, select=None):
         self.pack_list = packs.list_packs()
+        names = [p['name'] for p in self.pack_list]
         self.cb_pack.blockSignals(True)
         self.cb_pack.clear()
-        self.cb_pack.addItems([p['name'] for p in self.pack_list])
-        if select and select in [p['name'] for p in self.pack_list]:
+        self.cb_pack.addItems(names)
+        if select and select in names:
             self.cb_pack.setCurrentText(select)
+        elif not select:
+            # 回到上次用的那套，省得每次启动都重新挑
+            saved = self.settings.value('ui/last_pack', '') if hasattr(self, 'settings') else ''
+            if saved in names:
+                self.cb_pack.setCurrentText(saved)
         self.cb_pack.blockSignals(False)
         self._on_pack_changed(self.cb_pack.currentText())
 
@@ -524,6 +635,8 @@ class MainWindow(QtWidgets.QMainWindow):
         return self.cb_pack.currentText()
 
     def _on_pack_changed(self, name):
+        if hasattr(self, 'settings'):
+            self.settings.setValue('ui/last_pack', name or '')
         for p in self.pack_list:
             if p['name'] == name:
                 self.lbl_pack.setText('%d 个图标 · %s' % (
