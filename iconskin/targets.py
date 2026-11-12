@@ -618,3 +618,88 @@ def refresh_icon_cache():
         ctypes.windll.shell32.SHChangeNotify(0x8000000, 0, None, None)
     except Exception:
         pass
+
+
+# ---------- 系统图标（此电脑 / 回收站 / 网络 / 用户文件夹 / 文件夹） ----------
+# 这几项既不在 Nexus 里，也不是快捷方式，改的是资源管理器自己的默认图标：
+#   HKCU\...\Explorer\CLSID\{...}\DefaultIcon   以及   Explorer\Shell Icons\3（文件夹）
+# 都写在当前用户下，不需要管理员权限；停靠栏那套 1IconPath 与它们无关。
+EXPLORER_CLSID = r'Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID'
+SHELL_ICONS_KEY = r'Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
+
+SYSTEM_ICONS = [
+    ('system:thispc',  '此电脑',    'clsid', '{20D04FE0-3AEA-1069-A2D8-08002B30309D}', ['Default']),
+    ('system:recycle', '回收站',    'clsid', '{645FF040-5081-101B-9F08-00AA002F954E}', ['Empty', 'Full', 'Default']),
+    ('system:network', '网络',      'clsid', '{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}', ['Default']),
+    ('system:user',    '用户文件夹', 'clsid', '{59031A47-3F72-44A7-89C5-5595FE6B30EE}', ['Default']),
+    ('system:folder',  '文件夹',    'shellicon', '3', ['3']),
+]
+
+
+def _system_reg_path(t):
+    if t.extra.get('regtype') == 'shellicon':
+        return SHELL_ICONS_KEY
+    return EXPLORER_CLSID + '\\' + t.extra.get('clsid', '') + '\\DefaultIcon'
+
+
+def _system_value_names(t):
+    return t.extra.get('values') or ['']
+
+
+def read_system_icon(t):
+    """读当前写着的图标值（取第一个非空的），没有就返回空串"""
+    path = _system_reg_path(t)
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_READ) as k:
+            for name in _system_value_names(t):
+                try:
+                    val, _typ = winreg.QueryValueEx(k, name)
+                except OSError:
+                    continue
+                if str(val).strip():
+                    return str(val)
+    except OSError:
+        pass
+    return ''
+
+
+def write_system_icon(t, ico_path):
+    """把图标写进注册表；ico_path 为空表示删掉这些值，回到系统默认"""
+    path = _system_reg_path(t)
+    names = _system_value_names(t)
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as k:
+        for name in names:
+            if ico_path:
+                winreg.SetValueEx(k, name, 0, winreg.REG_SZ, ico_path)
+            else:
+                try:
+                    winreg.DeleteValue(k, name)
+                except OSError:
+                    pass
+
+
+def load_system_targets():
+    """把系统图标也当目标扫进来，走同一套换图标流程"""
+    out = []
+    for key, label, regtype, ident, values in SYSTEM_ICONS:
+        extra = {'regtype': regtype, 'values': values}
+        if regtype == 'clsid':
+            extra['clsid'] = ident
+        else:
+            extra['ident'] = ident
+        t = Target(key, label, 'system', '', label, extra)
+        try:
+            t.extra['current'] = read_system_icon(t)
+        except Exception:       # noqa: BLE001
+            t.extra['current'] = ''
+        out.append(t)
+    return out
+
+
+def fallback_icon(t):
+    """图标包里没有同名图标时，系统图标用程序自带的那套顶上"""
+    if t.kind != 'system':
+        return ''
+    from . import packs
+    p = packs.asset_path(os.path.join('sysicons', t.icon_name + '.ico'))
+    return p if os.path.exists(p) else ''

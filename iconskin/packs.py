@@ -444,7 +444,7 @@ def _earliest_values():
     否则连点两次「应用」，第二份备份记的就是已经改过的图标，
     「还原原图标」只会回到上一次应用的样子，回不到最初。
     """
-    earliest = {'dock': {}, 'desktop': {}}
+    earliest = {'dock': {}, 'desktop': {}, 'system': {}}
     d = backups_dir()
     files = sorted((os.path.join(d, f) for f in os.listdir(d) if f.endswith('.json')),
                    key=os.path.getmtime)
@@ -454,7 +454,7 @@ def _earliest_values():
                 data = json.load(fh)
         except (OSError, ValueError):
             continue
-        for kind in ('dock', 'desktop'):
+        for kind in ('dock', 'desktop', 'system'):
             for k, v in (data.get(kind) or {}).items():
                 earliest[kind].setdefault(k, v)
     return earliest
@@ -469,10 +469,13 @@ def backup(targets):
         'time': time.strftime('%Y-%m-%d %H:%M:%S'),
         'dock': {},      # 'dock:1:3' -> 原图标路径
         'desktop': {},   # 'D:\ps\豆包.lnk' -> 原 IconLocation
+        'system': {},    # 'system:thispc' -> 原 DefaultIcon 值
     }
     for t in targets:
         if t.kind == 'dock':
             data['dock'][t.key] = early['dock'].get(t.key, t.extra.get('current', ''))
+        elif t.kind == 'system':
+            data['system'][t.key] = early['system'].get(t.key, t.extra.get('current', ''))
         else:
             f = t.extra.get('file', '')
             data['desktop'][f] = early['desktop'].get(f, t.extra.get('current', ''))
@@ -495,12 +498,18 @@ def restore(backup_file, targets, dock_writer, lnk_writer):
         data = json.load(fh)
     dock_items = data.get('dock', {})
     desk_items = data.get('desktop', {})
+    sys_items = data.get('system', {})
 
     idx = {t.key: t for t in targets}
     for key, icon in dock_items.items():
         t = idx.get(key)
         if t is not None:
             dock_writer(t, icon or '')
+
+    for key, icon in sys_items.items():
+        t = idx.get(key)
+        if t is not None:
+            tmod.write_system_icon(t, icon or '')
 
     pairs = []
     by_file = {t.extra.get('file', ''): t for t in targets if t.kind == 'desktop'}

@@ -566,10 +566,12 @@ class MainWindow(QtWidgets.QMainWindow):
         if getattr(self, '_scanning', False):
             return
         self._scanning = True
-        self.write_log('正在扫描停靠栏和桌面快捷方式 …')
+        self.write_log('正在扫描停靠栏、桌面快捷方式和系统图标 …')
 
         def work(log=None):
-            return T.load_dock_targets() + T.load_desktop_targets()
+            # 系统图标放最前面：这几项数量固定，排在顶上才好找
+            return (T.load_system_targets() + T.load_dock_targets()
+                    + T.load_desktop_targets())
 
         self._start(work, self._after_scan)
 
@@ -593,7 +595,9 @@ class MainWindow(QtWidgets.QMainWindow):
             name = QtWidgets.QTableWidgetItem(t.label)
             name.setData(QtCore.Qt.ItemDataRole.UserRole, t.key)
             self.table.setItem(r, 0, name)
-            if T.exe_key(t) in paired_groups:
+            if t.kind == 'system':
+                kind_text = '系统图标'
+            elif T.exe_key(t) in paired_groups:
                 kind_text = '停靠栏+桌面'
             else:
                 kind_text = '停靠栏' if t.kind == 'dock' else '桌面'
@@ -662,6 +666,8 @@ class MainWindow(QtWidgets.QMainWindow):
             if not t:
                 continue
             ico = packs.find_icon(icons, t.icon_name) if icons else None
+            if not ico:
+                ico = T.fallback_icon(t) or None
             item = self.table.item(r, 3)
             if ico and getattr(t, 'applied', False):
                 text, color = '已写入', '#5ad19a'
@@ -680,9 +686,13 @@ class MainWindow(QtWidgets.QMainWindow):
     def _status_reason(self, t, ico, pack_name, icons):
         """鼠标停在「状态」上看：为什么是这个状态"""
         base = ''
+        builtin = bool(ico) and 'sysicons' in os.path.normcase(ico)
         if ico and getattr(t, 'applied', False):
             base = ('已经写进系统了\n包内文件：%s\n停靠栏要 Nexus 重启后才刷新；'
                     '桌面按 F5 或重启资源管理器就变' % os.path.basename(ico))
+        elif ico and builtin:
+            base = ('包里没有这张，用程序自带的系统图标顶上\n文件：%s\n'
+                    '点「应用到停靠栏 + 桌面」才会写进系统' % os.path.basename(ico))
         elif ico:
             base = ('图标已经在包里，还没写进系统\n包内文件：%s\n'
                     '点「应用到停靠栏 + 桌面」才会真正生效' % os.path.basename(ico))
@@ -783,6 +793,29 @@ class MainWindow(QtWidgets.QMainWindow):
             self.lbl_note.setText('先在左侧选中一项')
             return
         t = sel[0]
+        if t.kind == 'system':
+            pack_name = self.current_pack()
+            icons = packs.pack_icons(pack_name) if pack_name else {}
+            ico = packs.find_icon(icons, t.icon_name)
+            builtin = False
+            if not ico:
+                ico = T.fallback_icon(t)
+                builtin = bool(ico)
+            blank = Image.new('RGBA', (256, 256), (0, 0, 0, 0))
+            if ico and os.path.exists(ico):
+                with Image.open(ico) as im:
+                    im.load()
+                    after = im.convert('RGBA').resize((256, 256), Image.LANCZOS)
+                self._set_preview(blank, after)
+                self.lbl_note.setText('系统图标：%s「%s」，应用后写进注册表｜当前值 %s'
+                                      % ('程序自带' if builtin else '包里已有', t.icon_name,
+                                         t.extra.get('current') or '系统默认'))
+            else:
+                self._set_preview(blank, blank)
+                self.lbl_note.setText('系统图标：包里还没有「%s」，点「更改」挑一张或用「生成图标库」'
+                                      '｜当前值 %s'
+                                      % (t.icon_name, t.extra.get('current') or '系统默认'))
+            return
         if t.extra.get('system'):
             pack_name = self.current_pack()
             icons = packs.pack_icons(pack_name) if pack_name else {}
@@ -916,8 +949,9 @@ class MainWindow(QtWidgets.QMainWindow):
         def done(res):
             self._end_busy()
             if res:
-                self.write_log('应用完成：停靠栏 %d 项、快捷方式 %d 个' % (res['dock'], res['lnk']))
-                if res['dock'] + res['lnk'] == 0:
+                self.write_log('应用完成：停靠栏 %d 项、快捷方式 %d 个、系统图标 %d 项'
+                               % (res['dock'], res['lnk'], res.get('sys', 0)))
+                if res['dock'] + res['lnk'] + res.get('sys', 0) == 0:
                     self.write_log('没有写出任何图标：先看下「状态」列是不是都写着未生成')
                 if res['missing']:
                     self.write_log('包里没有对应图标：%s（可用「更改」逐项补）'
@@ -946,8 +980,9 @@ class MainWindow(QtWidgets.QMainWindow):
         box.setWindowTitle('应用图标')
         box.setIcon(QtWidgets.QMessageBox.Icon.Question)
         box.setText('把「%s」应用到%s？' % (pack_name, scope))
-        lines = ['停靠栏 %d 项、桌面快捷方式 %d 个，共 %d 项'
-                 % (len(plan['dock']), len(plan['lnk']), plan['total'])]
+        lines = ['停靠栏 %d 项、桌面快捷方式 %d 个、系统图标 %d 项，共 %d 项'
+                 % (len(plan['dock']), len(plan['lnk']), len(plan.get('sys') or []),
+                    plan['total'])]
         skip = []
         if plan['blocked']:
             skip.append('公共桌面没权限 %d 项' % len(plan['blocked']))
@@ -959,6 +994,8 @@ class MainWindow(QtWidgets.QMainWindow):
         box.setInformativeText('\n'.join(lines))
         detail = ['【停靠栏】'] + (plan['dock'] or ['（无）'])
         detail += ['', '【桌面快捷方式】'] + (plan['lnk'] or ['（无）'])
+        if plan.get('sys'):
+            detail += ['', '【系统图标】'] + plan['sys']
         if plan['blocked']:
             detail += ['', '【跳过 · 需要管理员权限】'] + plan['blocked']
         if plan['missing']:
@@ -1241,6 +1278,9 @@ class MainWindow(QtWidgets.QMainWindow):
         usable = bool(src) and os.path.exists(src)
 
         def work(log=None):
+            if t.kind == 'system':
+                A.revert_one(t, log=log)
+                return True
             if t.kind == 'desktop':
                 f = t.extra.get('file', '')
                 if not f:

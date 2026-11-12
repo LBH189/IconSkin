@@ -12,7 +12,8 @@ from . import targets as T
 
 
 def resolve_icon_for(target, icons, groups):
-    """先在包内按名字找，再按同一程序的其它入口换名字找"""
+    """先在包内按名字找，再按同一程序的其它入口换名字找；
+    系统图标最后还有一道兜底：用程序自带的那几张"""
     ico = packs.find_icon(icons, target.icon_name)
     if ico:
         return ico
@@ -23,7 +24,7 @@ def resolve_icon_for(target, icons, groups):
         ico = packs.find_icon(icons, other.icon_name)
         if ico:
             return ico
-    return None
+    return T.fallback_icon(target)
 
 
 def apply_pack(pack_name, items, only_keys=None, log=None, restart=True, backup_first=True,
@@ -52,7 +53,7 @@ def apply_pack(pack_name, items, only_keys=None, log=None, restart=True, backup_
         linked += 1
         log('[对接] %s：%s' % (os.path.basename(key), '、'.join(m.label for m in members)))
 
-    dock_pairs, lnk_pairs, missing = [], [], []
+    dock_pairs, lnk_pairs, sys_pairs, missing = [], [], [], []
 
     for t in picked:
         ico = resolve_icon_for(t, icons, groups)
@@ -61,6 +62,8 @@ def apply_pack(pack_name, items, only_keys=None, log=None, restart=True, backup_
             continue
         if t.kind == 'dock':
             dock_pairs.append((t, ico))
+        elif t.kind == 'system':
+            sys_pairs.append((t, ico))
         else:
             f = t.extra.get('file', '')
             if f:
@@ -101,6 +104,28 @@ def apply_pack(pack_name, items, only_keys=None, log=None, restart=True, backup_
     lnk_failed = []
     lnk_ok = 0
     denied_labels = []
+
+    # 系统图标（此电脑 / 回收站 / 网络 / 用户文件夹 / 文件夹）走 HKCU 注册表，
+    # 不经过 Nexus，也不需要管理员权限
+    sys_ok = 0
+    for t, ico in sys_pairs:
+        try:
+            T.write_system_icon(t, ico)
+        except OSError as e:
+            log('[失败] 系统图标 · %s：%s' % (t.label, e))
+            continue
+        back = T.read_system_icon(t)
+        if os.path.normcase(back or '') != os.path.normcase(ico):
+            unverified.append(t.label)
+            log('[警告] 系统图标 · %s 没写进注册表（回读为「%s」）' % (t.label, back))
+            continue
+        sys_ok += 1
+        t.status = '已应用'
+        t.applied = True
+        log('系统图标 · %s → %s' % (t.label, os.path.basename(ico)))
+    if sys_pairs:
+        log('系统图标共写 %d 项；桌面要按 F5 或等几秒才刷新（文件夹图标在部分 Windows 11 上会被系统忽略）'
+            % sys_ok)
     if lnk_pairs:
         # 先分流：公共桌面上那些快捷方式普通权限写不了，提前讲清楚
         allowed, blocked = [], []
@@ -144,9 +169,9 @@ def apply_pack(pack_name, items, only_keys=None, log=None, restart=True, backup_
     if dock_pairs and not restart:
         log('停靠栏已写入，但按你的选择没重启 Nexus：图标要等 Nexus 下次启动才刷新')
 
-    return {'applied': len(dock_pairs) + lnk_ok, 'missing': missing,
+    return {'applied': len(dock_pairs) + lnk_ok + sys_ok, 'missing': missing,
             'backup': backup_path, 'dock': len(dock_pairs), 'lnk': lnk_ok,
-            'linked': linked, 'unverified': unverified,
+            'sys': sys_ok, 'linked': linked, 'unverified': unverified,
             'lnk_failed': lnk_failed,
             'lnk_denied': len(denied_labels), 'lnk_denied_labels': denied_labels}
 
@@ -156,7 +181,7 @@ def plan_apply(pack_name, items, only_keys=None):
     icons = packs.pack_icons(pack_name)
     groups = T.link_groups(items)
     picked = [t for t in items if only_keys is None or t.key in only_keys]
-    dock, lnk, missing, blocked = [], [], [], []
+    dock, lnk, missing, blocked, sys = [], [], [], [], []
     for t in picked:
         ico = resolve_icon_for(t, icons, groups)
         if not ico:
@@ -166,6 +191,9 @@ def plan_apply(pack_name, items, only_keys=None):
         if t.kind == 'dock':
             dock.append('%s  ←  %s' % (t.label, base))
             continue
+        if t.kind == 'system':
+            sys.append('%s  ←  %s' % (t.label, base))
+            continue
         f = t.extra.get('file', '')
         if not f:
             continue
@@ -173,6 +201,8 @@ def plan_apply(pack_name, items, only_keys=None):
             blocked.append(t.label)
             continue
         lnk.append('%s  ←  %s' % (t.label, base))
+    return {'dock': dock, 'lnk': lnk, 'sys': sys, 'blocked': blocked, 'missing': missing,
+            'total': len(dock) + len(lnk) + len(sys)}
     return {'dock': dock, 'lnk': lnk, 'blocked': blocked, 'missing': missing,
             'total': len(dock) + len(lnk)}
 
@@ -196,6 +226,16 @@ def revert_one(target, log=None, restart=False):
         if restart and target.status != '未处理':
             T.restart_nexus()
         log('[还原] 停靠栏 · %s → %s' % (target.label, old or '程序自带图标'))
+        return old
+    if target.kind == 'system':
+        old = early['system'].get(target.key, target.extra.get('current', ''))
+        T.write_system_icon(target, old)
+        back = T.read_system_icon(target)
+        if os.path.normcase(back or '') != os.path.normcase(old or ''):
+            raise RuntimeError('注册表回读不一致（回读为「%s」）' % back)
+        target.applied = False
+        T.refresh_icon_cache()
+        log('[还原] 系统图标 · %s → %s' % (target.label, old or '系统默认'))
         return old
     f = target.extra.get('file', '')
     if not f:
