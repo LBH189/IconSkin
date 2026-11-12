@@ -414,19 +414,6 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addSpacing(4)
         v.addStretch(1)
         rp.addWidget(scroll, 1)
-
-        box = QtWidgets.QVBoxLayout()
-        box.setSpacing(6)
-        row_c = QtWidgets.QHBoxLayout()
-        row_c.setSpacing(6)
-        b2 = QtWidgets.QPushButton('生成到当前包（所选）')
-        b2.clicked.connect(lambda: self.on_generate(False))
-        row_c.addWidget(b2, 1)
-        b3 = QtWidgets.QPushButton('生成到当前包（全部）')
-        b3.clicked.connect(lambda: self.on_generate(True))
-        row_c.addWidget(b3, 1)
-        box.addLayout(row_c)
-        rp.addLayout(box)
         split.addWidget(right_pane)
 
         self.pb = QtWidgets.QProgressBar()
@@ -731,12 +718,11 @@ class MainWindow(QtWidgets.QMainWindow):
         elif not pack_name:
             base = '还没有选中图标包：先在左上角「图标包」里挑一套'
         elif not icons:
-            base = ('「%s」还是空包\n在图标库里点「导入图片」，或选中这一项点'
-                    '「生成到当前包」现做一张' % pack_name)
+            base = ('「%s」还是空包\n在图标库里点「导入图片」，或把图拖进右栏的虚线框现做一张'
+                    % pack_name)
         else:
-            base = ('「%s」里没有名为「%s」的图标\n'
-                    '三种补法：点这行的「更改」从图标库里挑一张；把 png / jpg / ico 拖到这一行；'
-                    '或选中后点「生成到当前包」' % (pack_name, t.icon_name))
+            base = ('「%s」里没有名为「%s」的图标\n两种补法：右键这一行「从图标库里挑一张」；'
+                    '把 png / jpg / ico 拖进右栏的虚线框' % (pack_name, t.icon_name))
         if getattr(t, 'writable', True) is False:
             base += ('\n注意：这条快捷方式在公共桌面，普通权限改不动，'
                      '应用失败时可以点提示里的「以管理员身份重启」')
@@ -902,48 +888,6 @@ class MainWindow(QtWidgets.QMainWindow):
         data = pic.tobytes('raw', 'RGB')
         qimg = QtGui.QImage(data, size, size, size * 3, QtGui.QImage.Format.Format_RGB888).copy()
         self.lbl_before.setPixmap(QtGui.QPixmap.fromImage(qimg))
-
-    # ---------- 生成 ----------
-    def on_generate(self, all_items):
-        pack_name = self.current_pack()
-        if not pack_name:
-            QtWidgets.QMessageBox.information(self, '提示', '先选一个图标包（或新建一个）')
-            return
-        items = list(self.targets) if all_items else self.selected_targets()
-        if not items:
-            QtWidgets.QMessageBox.information(self, '提示', '先在左侧选中要生成的项目')
-            return
-        params = self.current_params()
-        mode = 'auto'
-
-        def work(log=None):
-            ok = fail = 0
-            for t in items:
-                src = T.icon_source(t.path)
-                if not src or not os.path.exists(src):
-                    fail += 1
-                    if t.extra.get('system'):
-                        log('[跳过] %s：系统项的图标由 Nexus 自己画，'
-                            '只能用图标包里现成的（可以在「更改」里挑一张）' % t.label)
-                    else:
-                        log('[跳过] %s：没有可读的程序文件' % t.label)
-                    continue
-                img, note = core.extract_best_icon(src)
-                if img is None:
-                    fail += 1
-                    log('[跳过] %s：%s' % (t.label, note))
-                    continue
-                out, cut_note = core.cut_image(img, params)
-                core.save_icon(out, packs.pack_path(pack_name), t.icon_name)
-                packs.add_item_to_meta(pack_name, {
-                    'name': t.icon_name, 'label': t.label, 'exe': t.path,
-                    'mode': mode, 'strip': str(params.strip), 'note': cut_note})
-                ok += 1
-                log('[生成] %s → %s.ico ｜ %s' % (t.label, t.icon_name, cut_note))
-            log('共生成 %d 个，跳过 %d 个' % (ok, fail))
-            return (ok, fail)
-
-        self._start(work, lambda r: (self._end_busy(), self.reload_packs(pack_name)))
 
     # ---------- 应用 / 还原 ----------
     def on_apply(self):
