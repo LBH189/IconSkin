@@ -47,6 +47,10 @@ def diagnose(t):
     if t.kind == 'desktop' and lnk_file and not os.path.exists(lnk_file):
         return 'lnk_missing', '快捷方式文件本身不见了'
 
+    if t.kind == 'dock' and cur and T.strip_icon_index(cur) != cur:
+        # Nexus 的 IconPath 是纯文件路径，带了「,0」会找不到文件 → 白纸图标
+        return 'icon_suffix', '图标路径多写了「,0」，Nexus 认不出这个文件'
+
     if t.extra.get('system'):
         # 开始菜单 / 回收站：图标是 Nexus 自己画的，没有 exe 可读
         if cur:
@@ -132,17 +136,27 @@ def repair(targets, pack_name=None, log=None, restart=True, clear_cache=True):
 
         # 包里真有这张图时，无论目标有没有可读程序都能修
         # （网址快捷方式、商店应用就是这种：没有 exe 可读，只能靠图标包）
-        if code in ('icon_missing', 'icon_index', 'no_exe_icon') or (
+        if code in ('icon_missing', 'icon_index', 'no_exe_icon', 'icon_suffix') or (
                 code == 'target_missing' and ico):
-            if ico:
-                new_loc = ico + ',0'
+            if t.kind == 'dock':
+                # 停靠栏只认纯文件路径，绝不能带「,0」；回收站还得塞一张真垃圾桶图
+                if ico:
+                    new_loc = ico
+                elif t.extra.get('system') == 'recycle':
+                    new_loc = T.default_recycle_icon()
+                else:
+                    src = T.icon_source(t.path) if t.path else ''
+                    new_loc = src if (src and os.path.exists(src)) else ''
             elif t.kind == 'desktop':
-                # 快捷方式的 IconLocation 不能写空（WScript 会保留旧值），
-                # 改回程序自己的 exe，就等于用程序自带图标
-                src = T.icon_source(t.path) if t.path else ''
-                new_loc = (src + ',0') if (src and os.path.exists(src)) else ''
+                if ico:
+                    new_loc = ico + ',0'
+                else:
+                    # 快捷方式的 IconLocation 不能写空（WScript 会保留旧值），
+                    # 改回程序自己的 exe，就等于用程序自带图标
+                    src = T.icon_source(t.path) if t.path else ''
+                    new_loc = (src + ',0') if (src and os.path.exists(src)) else ''
             else:
-                new_loc = ''
+                new_loc = ico or ''
             if t.kind == 'dock':
                 dock_pairs.append((t, new_loc))
             elif t.kind == 'system':

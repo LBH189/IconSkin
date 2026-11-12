@@ -214,12 +214,56 @@ def load_dock_targets():
 
 
 def write_dock_icon(target, ico_path):
+    """Nexus 的 IconPath 只认纯文件路径，写成「xx.ico,0」它会当成文件名去找，
+    找不到就画成白纸 + 问号。这里统一去掉尾部序号。"""
+    ico_path = strip_icon_index(ico_path)
     d, i = target.extra['dock'], target.extra['index']
     key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, DOCK_KEY, 0, winreg.KEY_SET_VALUE)
     try:
         winreg.SetValueEx(key, '%dIconPath%d' % (d, i), 0, winreg.REG_SZ, ico_path)
     finally:
         key.Close()
+
+
+def strip_icon_index(loc):
+    """'D:\\a\\b.ico,0' -> 'D:\\a\\b.ico'；'...exe,2' 同理"""
+    loc = (loc or '').strip()
+    if not loc:
+        return ''
+    head, sep, tail = loc.rpartition(',')
+    if sep and tail.strip().isdigit():
+        return head.strip()
+    return loc
+
+
+def default_recycle_icon():
+    """Windows 默认回收站图标，做成 ico 给停靠栏的回收站项当 IconPath。
+
+    停靠栏的回收站是 Nexus 的内部模块：IconPath 清空后它不画主题位图，
+    直接画成白纸图标。所以「还原」时给它一张 Windows 自己的垃圾桶图。
+    """
+    base = os.path.join(os.environ.get('LOCALAPPDATA') or os.environ.get('USERPROFILE') or '',
+                        'IconSkin', '原图标')
+    try:
+        os.makedirs(base, exist_ok=True)
+    except OSError:
+        return ''
+    path = os.path.join(base, '回收站-系统默认.ico')
+    if os.path.exists(path):
+        return path
+    from . import core          # 局部导入，避免循环引用
+    try:
+        img, _note = core.shell_icon_image('::{645FF040-5081-101B-9F08-00AA002F954E}', size=256)
+    except Exception:       # noqa: BLE001
+        img = None
+    if img is None:
+        return ''
+    try:
+        img.save(path, sizes=[(16, 16), (24, 24), (32, 32), (48, 48),
+                              (64, 64), (128, 128), (256, 256)])
+        return path
+    except OSError:
+        return ''
 
 
 def read_dock_icon(target):

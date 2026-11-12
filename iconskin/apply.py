@@ -217,9 +217,14 @@ def revert_one(target, log=None, restart=False):
     """
     log = log or (lambda msg: None)
     if target.kind == 'dock':
-        T.write_dock_icon(target, '')
+        loc = ''
+        if target.extra.get('system') == 'recycle':
+            # 回收站是 Nexus 的内部模块：IconPath 清空后它不画主题位图，
+            # 直接出白纸图标，所以这里给它一张 Windows 自己的垃圾桶图
+            loc = T.default_recycle_icon()
+        T.write_dock_icon(target, loc)
         back = T.read_dock_icon(target)
-        if (back or '').strip():
+        if (back or '').strip() != (loc or '').strip():
             raise RuntimeError('注册表回读不一致（回读为「%s」）' % back)
         if target.extra.get('system') == 'recycle':
             if T.restore_theme_trash():
