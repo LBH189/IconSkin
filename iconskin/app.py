@@ -1040,7 +1040,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.write_log('按你的选择：只写入，不重启 Nexus（停靠栏图标要等下次启动才刷新）')
 
         def work(log=None):
-            return A.apply_pack(pack_name, self.targets, only, log=log, restart=restart)
+            # 整包应用 = 这套包说了算：以前单项插过的图挪到 custom\旧图标，不再拦住
+            return A.apply_pack(pack_name, self.targets, only, log=log, restart=restart,
+                                drop_custom=True)
 
         def done(res):
             self._end_busy()

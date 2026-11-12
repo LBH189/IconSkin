@@ -5,10 +5,40 @@
 这里按 exe 路径自动对接：组里任意一个入口能匹配到包里的图标，整组共用同一张。
 """
 import os
+import shutil
 import time
 
 from . import packs
 from . import targets as T
+
+
+def _stash_custom(items, icons, log):
+    """整包应用前，把这批项自己换过的图标挪开，让包里的图标真的生效
+
+    单项换过的图标存在 custom 目录、优先级高于图标包。整包应用要是还留着它，
+    就会出现「点了应用、这套包里明明有这张，界面上却还是我上次插的那张」。
+    旧的那张不删，挪到 custom\\_旧图标 里，随时能找回来。
+    """
+    moved = []
+    stash = os.path.join(packs.custom_dir(), '_旧图标')
+    for t in items:
+        cp = packs.custom_icon(t)
+        if not cp:
+            continue
+        if not packs.find_icon(icons, t.icon_name):
+            continue        # 包里没有这一项，留着用户自己那张
+        try:
+            os.makedirs(stash, exist_ok=True)
+            dst = os.path.join(stash, '%s-%s.ico' % (
+                packs.custom_icon_stem(t), time.strftime('%Y%m%d-%H%M%S')))
+            shutil.copyfile(cp, dst)
+            os.unlink(cp)
+        except OSError:
+            continue
+        moved.append(t.label)
+    if moved:
+        log('这 %d 项之前单独插过图，这次按整套包换掉（你那张留在 custom\\_旧图标 里）：%s'
+            % (len(moved), '、'.join(moved[:8]) + ('…' if len(moved) > 8 else '')))
 
 
 def resolve_icon_for(target, icons, groups, pack_name=None):
@@ -34,7 +64,7 @@ def resolve_icon_for(target, icons, groups, pack_name=None):
 
 
 def apply_pack(pack_name, items, only_keys=None, log=None, restart=True, backup_first=True,
-               linked_only=False):
+               linked_only=False, drop_custom=False):
     """items: Target 列表；only_keys: 只处理这些 key（None=全部）
     返回 {'applied': [...], 'missing': [...], 'backup': path}
     """
@@ -44,6 +74,8 @@ def apply_pack(pack_name, items, only_keys=None, log=None, restart=True, backup_
         raise RuntimeError('图标包「%s」是空的' % pack_name)
 
     picked = [t for t in items if only_keys is None or t.key in only_keys]
+    if drop_custom:
+        _stash_custom(picked, icons, log)
     groups = T.link_groups(items)
     linked = 0
     for key, members in groups.items():
