@@ -4,7 +4,121 @@ import os
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from . import cursorpix
 from . import cursors
+
+# 预览上那排按钮：几个最常看的位置
+PREVIEW_STATES = [
+    ('Arrow', '正常选择'),
+    ('IBeam', '文本选择'),
+    ('Wait', '忙'),
+    ('Hand', '链接选择'),
+    ('SizeAll', '移动'),
+    ('SizeNS', '拉宽'),
+]
+
+
+def _short(name, n=42):
+    """文件名太长就掐中间，留个头尾"""
+    if len(name) <= n:
+        return name
+    head, tail = max(8, n // 2 - 2), max(6, n - max(8, n // 2 - 2) - 1)
+    return name[:head] + '…' + name[-tail:]
+
+
+def _pil_to_pixmap(img):
+    img = img.convert('RGBA')
+    qimg = QtGui.QImage(img.tobytes(), img.width, img.height,
+                        img.width * 4, QtGui.QImage.Format.Format_RGBA8888)
+    return QtGui.QPixmap.fromImage(qimg.copy())
+
+
+class CursorPreview(QtWidgets.QWidget):
+    """把光标放大画在一块深色板上；.ani 一帧一帧放着看"""
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumSize(300, 200)
+        self.frames = []          # [(QPixmap, (hx,hy))]
+        self.delays = []
+        self.idx = 0
+        self.label = ''
+        self.source = ''
+        self.error = ''
+        self.timer = QtCore.QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self._advance)
+
+    def show_cursor(self, path, label=''):
+        self.timer.stop()
+        self.frames, self.delays, self.idx = [], [], 0
+        self.label = label
+        self.source = path or ''
+        self.error = ''
+        if not path or not os.path.exists(path):
+            self.update()
+            return
+        try:
+            data = cursorpix.load(path)
+        except Exception as e:       # noqa: BLE001
+            self.error = '这个光标读不出来：%s' % e
+            self.update()
+            return
+        for img, hs, ms in data:
+            self.frames.append((_pil_to_pixmap(img), hs))
+            self.delays.append(ms)
+        self.update()
+        if len(self.frames) > 1:
+            self.timer.start(max(30, self.delays[0]))
+
+    def _advance(self):
+        if not self.frames:
+            return
+        self.idx = (self.idx + 1) % len(self.frames)
+        self.update()
+        self.timer.start(max(30, self.delays[self.idx]))
+
+    def paintEvent(self, event):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        rect = self.rect().adjusted(0, 0, -1, -1)
+        grad = QtGui.QLinearGradient(rect.topLeft(), rect.bottomRight())
+        grad.setColorAt(0, QtGui.QColor('#1b2029'))
+        grad.setColorAt(1, QtGui.QColor('#12151c'))
+        p.setBrush(grad)
+        p.setPen(QtGui.QPen(QtGui.QColor('#262b36')))
+        p.drawRoundedRect(rect, 10, 10)
+
+        # 一点网点，看着像桌面不是纯色块
+        p.setPen(QtGui.QPen(QtGui.QColor('#242a35')))
+        for x in range(16, rect.width(), 24):
+            for y in range(16, rect.height(), 24):
+                p.drawPoint(x, y)
+
+        if self.frames:
+            pm, (hx, hy) = self.frames[self.idx % len(self.frames)]
+            w, h = pm.width(), pm.height()
+            scale = min(float(rect.width() - 40) / max(w, 1),
+                        float(rect.height() - 40) / max(h, 1), 6.0)
+            tw, th = int(w * scale), int(h * scale)
+            target = QtCore.QRect(rect.center().x() - tw // 2, rect.center().y() - th // 2, tw, th)
+            p.drawPixmap(target, pm)
+            dot = QtCore.QPointF(target.left() + hx * scale, target.top() + hy * scale)
+            p.setPen(QtGui.QPen(QtGui.QColor(91, 140, 255, 210), 1))
+            p.setBrush(QtGui.QColor(91, 140, 255, 90))
+            p.drawEllipse(dot, 4, 4)
+            if len(self.frames) > 1:
+                p.setPen(QtGui.QColor('#6f7a92'))
+                p.setFont(QtGui.QFont('Microsoft YaHei UI', 8))
+                p.drawText(rect.adjusted(10, 8, -10, 0),
+                           QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignTop,
+                           '%d/%d' % (self.idx + 1, len(self.frames)))
+        else:
+            p.setPen(QtGui.QColor('#6f7a92'))
+            p.setFont(QtGui.QFont('Microsoft YaHei UI', 10))
+            p.drawText(rect, QtCore.Qt.AlignmentFlag.AlignCenter,
+                       self.error or '还没选光标文件')
+        p.end()
 
 
 class CursorPage(QtWidgets.QWidget):
@@ -13,6 +127,7 @@ class CursorPage(QtWidgets.QWidget):
         self.win = win
         self.pending = {}          # 位置 → 已选好的光标文件
         self.folder = ''           # 导入的那一整套所在的文件夹
+        self.state = 'Arrow'
         self._build()
         self.refresh()
 
@@ -68,11 +183,17 @@ class CursorPage(QtWidgets.QWidget):
         bar.addWidget(self.lbl_state)
         root.addLayout(bar)
 
+        split = QtWidgets.QHBoxLayout()
+        root.addLayout(split, 1)
+
+        left = QtWidgets.QVBoxLayout()
+        left.setSpacing(8)
         self.table = QtWidgets.QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels(['位置', '现在用的文件', '这次要换成'])
         self.table.verticalHeader().setVisible(False)
         self.table.setShowGrid(False)
-        self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
+        self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setDefaultSectionSize(32)
         hh = self.table.horizontalHeader()
@@ -82,16 +203,108 @@ class CursorPage(QtWidgets.QWidget):
         hh.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Stretch)
         hh.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(0, 132)
-        root.addWidget(self.table, 1)
+        self.table.itemSelectionChanged.connect(self._on_row_selected)
+        left.addWidget(self.table, 1)
 
         self.hint = QtWidgets.QLabel(
-            '光标文件只能是 .cur 或 .ani（一张 png 想当光标，先在别的工具里转成 .cur）。'
-            '名字里带 arrow / text / busy / link 这类词的会自动落到对应位置，认不出来的可以在这一行点「选…」单个指定。')
+            '光标文件只能是 .cur 或 .ani（png 想当光标得先转成 .cur）。'
+            '名字里带 arrow / text / busy / link 这类词的会自动落到对应位置，认不出来的可以在这一行点「选…」单个指定。'
+            '点表里任意一行，右边预览就放那个位置的指针。')
         self.hint.setObjectName('muted')
         self.hint.setWordWrap(True)
-        root.addWidget(self.hint)
+        left.addWidget(self.hint)
+        split.addLayout(left, 1)
+
+        # 右栏：预览卡
+        right = QtWidgets.QWidget()
+        right.setFixedWidth(352)
+        rp = QtWidgets.QVBoxLayout(right)
+        rp.setContentsMargins(0, 0, 0, 0)
+        rp.setSpacing(8)
+        card = QtWidgets.QFrame()
+        card.setObjectName('card')
+        v = QtWidgets.QVBoxLayout(card)
+        v.setContentsMargins(14, 12, 14, 12)
+        v.setSpacing(8)
+        cap = QtWidgets.QLabel('预览')
+        cap.setStyleSheet('font-weight:600; font-size:14px; color:#dfe6f5;')
+        v.addWidget(cap)
+
+        self.preview = CursorPreview()
+        v.addWidget(self.preview, 1)
+
+        self.lbl_pv = QtWidgets.QLabel('选中一行看这一行现在用的指针')
+        self.lbl_pv.setObjectName('muted')
+        self.lbl_pv.setWordWrap(True)
+        self.lbl_pv.setMinimumHeight(34)
+        v.addWidget(self.lbl_pv)
+
+        self.btns = QtWidgets.QHBoxLayout()
+        self.btns.setSpacing(6)
+        self._group = QtWidgets.QButtonGroup(self)
+        self._group.setExclusive(True)
+        for key, text in PREVIEW_STATES:
+            b = QtWidgets.QPushButton(text)
+            b.setObjectName('mini')
+            b.setCheckable(True)
+            b.setCursor(QtGui.QCursor(QtCore.Qt.CursorShape.PointingHandCursor))
+            b.clicked.connect(lambda _c=False, k=key: self.show_state(k))
+            self._group.addButton(b)
+            self.btns.addWidget(b)
+            setattr(self, 'btn_pv_' + key, b)
+        v.addLayout(self.btns)
+
+        tip = QtWidgets.QLabel('这里只是预览。点右上「应用这套鼠标」才真正换到系统里。')
+        tip.setObjectName('muted')
+        tip.setWordWrap(True)
+        v.addWidget(tip)
+
+        rp.addWidget(card, 1)
+        split.addWidget(right)
+
+        getattr(self, 'btn_pv_Arrow').setChecked(True)
 
     # ---------- 状态刷新 ----------
+    def _slot_label(self, slot):
+        for s, label, _k in cursors.SLOTS:
+            if s == slot:
+                return label
+        return slot
+
+    def _file_for(self, slot):
+        """先用这次选好的，没有就用系统里现在用的"""
+        p = self.pending.get(slot)
+        if p:
+            return p
+        return cursors.read_current().get(slot) or ''
+
+    def show_state(self, slot):
+        self.state = slot
+        btn = getattr(self, 'btn_pv_' + slot, None)
+        if btn is not None:
+            btn.setChecked(True)
+        path = self._file_for(slot)
+        label = self._slot_label(slot)
+        self.preview.show_cursor(path, label)
+        if path:
+            try:
+                n = len(cursorpix.load(path))
+            except Exception:       # noqa: BLE001
+                n = 0
+            tail = '，动图 %d 帧' % n if n > 1 else ''
+            self.lbl_pv.setText('「%s」用的是 %s%s' % (label, _short(os.path.basename(path)), tail))
+            self.lbl_pv.setToolTip(path)
+        else:
+            self.lbl_pv.setText('「%s」现在用的是 Windows 自带指针，没有文件可预览' % label)
+
+    def _on_row_selected(self):
+        row = self.table.currentRow()
+        if row < 0:
+            return
+        slots = [s for s, _l, _k in cursors.available_slots()]
+        if row < len(slots):
+            self.show_state(slots[row])
+
     def refresh(self):
         cur = cursors.read_current()
         name = cursors.scheme_name() or 'Windows 默认'
@@ -99,15 +312,22 @@ class CursorPage(QtWidgets.QWidget):
         if name.startswith('Windows') and custom:
             name = '自定义（%d 个位置换过）' % len(custom)
         self.lbl_state.setText('现在用的是：%s' % name)
+        self.table.blockSignals(True)
         self.table.setRowCount(0)
         for slot, label, _keys in cursors.available_slots():
             r = self.table.rowCount()
             self.table.insertRow(r)
             it = QtWidgets.QTableWidgetItem(label)
             self.table.setItem(r, 0, it)
-            now = cur.get(slot) or '（系统内置）'
-            it2 = QtWidgets.QTableWidgetItem(os.path.basename(now) if cur.get(slot) else now)
-            it2.setToolTip(now)
+            now = cur.get(slot)
+            if now:
+                nametxt = os.path.basename(now)
+                if not os.path.exists(now):
+                    nametxt += '（文件不在了）'
+            else:
+                nametxt = '（系统内置）'
+            it2 = QtWidgets.QTableWidgetItem(nametxt)
+            it2.setToolTip(now or '系统自带指针')
             self.table.setItem(r, 1, it2)
             todo = self.pending.get(slot)
             btn = QtWidgets.QPushButton('选…')
@@ -123,18 +343,21 @@ class CursorPage(QtWidgets.QWidget):
             h.addWidget(lab, 1)
             h.addWidget(btn)
             self.table.setCellWidget(r, 2, cell)
+        self.table.blockSignals(False)
         self.cb_sets.clear()
-        for name, path, n in cursors.list_local_sets():
-            self.cb_sets.addItem('%s（%d 个）' % (name, n), path)
+        for name2, path, n in cursors.list_local_sets():
+            self.cb_sets.addItem('%s（%d 个）' % (name2, n), path)
+        self.show_state(self.state)
 
     # ---------- 各种操作 ----------
     def _pick_one(self, slot):
-        label = dict((s, l) for s, l, _k in cursors.SLOTS).get(slot, slot)
+        label = self._slot_label(slot)
         p, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, '给「%s」选一个光标' % label, self.folder or os.path.expanduser('~'),
             '光标文件 (*.cur *.ani)')
         if p:
             self.pending[slot] = p
+            self.state = slot
             self.refresh()
 
     def on_pick_files(self):
@@ -144,12 +367,12 @@ class CursorPage(QtWidgets.QWidget):
         if not files:
             return
         got = 0
-        for p in files:
+        for i, p in enumerate(files):
             slot = cursors.guess_slot(p)
             if slot:
                 self.pending[slot] = p
                 got += 1
-            elif files.index(p) == 0:
+            elif i == 0:
                 self.pending['Arrow'] = p      # 第一个认不出来就当普通箭头
                 got += 1
         self.win.write_log('选了 %d 个光标，认出 %d 个' % (len(files), got))
@@ -168,6 +391,8 @@ class CursorPage(QtWidgets.QWidget):
             msg += '，%d 个没认出来（可以单个指定）' % len(unknown)
         self.win.write_log(msg)
         self.lbl_state.setText(msg)
+        if 'Arrow' not in self.pending and self.pending:
+            self.state = sorted(self.pending)[0]
         self.refresh()
 
     def on_use_set(self):
@@ -177,6 +402,8 @@ class CursorPage(QtWidgets.QWidget):
         self.folder = path
         self.pending, unknown = cursors.scan_folder(path)
         self.lbl_state.setText('装上「%s」：%d 个位置' % (os.path.basename(path), len(self.pending)))
+        if 'Arrow' not in self.pending and self.pending:
+            self.state = sorted(self.pending)[0]
         self.refresh()
 
     def on_apply(self):
