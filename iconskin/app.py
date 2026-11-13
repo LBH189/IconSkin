@@ -4,7 +4,6 @@
 把软件图标抠成透明底，生成图标包，并一键替换到 Nexus 停靠栏和桌面快捷方式。
 """
 import os
-import shutil
 import sys
 import time
 
@@ -18,7 +17,7 @@ from . import libs
 from . import packs
 from . import targets as T
 from .jobs import Job
-from .library import LibraryDialog
+from .cursorpage import CursorPage
 
 QSS = """
 QWidget { background:#14161d; color:#e8ecf5; font-family:"Microsoft YaHei UI"; font-size:13px; }
@@ -260,7 +259,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pv_timer.timeout.connect(self._preview_now)
         self._src_cache = {}        # 目标 key -> (原图, 说明)，避免每拖一格都去读 exe
         self._pv_key = None         # 上一次画出来的图标值，用来判断系统里有没有变
-        self._lib_autofill_done = False   # 本次运行是否已按本机程序补过图标库
+        self._lib_autofill_done = False   # 本次运行是否已按本机程序补过图标包
         self._lnk_cache = {}        # 快捷方式文件 -> (改动时间, IconLocation)
         # 这一项在别处被改（资源管理器、Nexus）时，预览自己跟上
         self._live_timer = QtCore.QTimer(self)
@@ -285,9 +284,18 @@ class MainWindow(QtWidgets.QMainWindow):
     def _build(self):
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
-        root = QtWidgets.QVBoxLayout(central)
-        root.setContentsMargins(20, 16, 20, 14)
+        outer = QtWidgets.QVBoxLayout(central)
+        outer.setContentsMargins(12, 10, 12, 10)
+        outer.setSpacing(8)
+
+        self.tabs = QtWidgets.QTabWidget()
+        outer.addWidget(self.tabs)
+
+        page = QtWidgets.QWidget()
+        root = QtWidgets.QVBoxLayout(page)
+        root.setContentsMargins(8, 6, 8, 2)
         root.setSpacing(12)
+        self.tabs.addTab(page, '图标')
 
         head = QtWidgets.QHBoxLayout()
         title_box = QtWidgets.QVBoxLayout()
@@ -316,10 +324,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cb_pack.setMinimumWidth(200)
         self.cb_pack.currentTextChanged.connect(self._on_pack_changed)
         bar.addWidget(self.cb_pack)
-        self.btn_lib_open = QtWidgets.QPushButton('图标库 …')
-        self.btn_lib_open.setToolTip('查看所有图标包，导入自己的图标或直接使用生成的图标库')
-        self.btn_lib_open.clicked.connect(self.open_library)
-        bar.addWidget(self.btn_lib_open)
         b_scan = QtWidgets.QPushButton('重新扫描')
         b_scan.clicked.connect(self.scan_targets)
         bar.addWidget(b_scan)
@@ -334,17 +338,12 @@ class MainWindow(QtWidgets.QMainWindow):
         bar.addWidget(self.filter)
         root.addLayout(bar)
 
-        # 第二条：白图标修复 / 图标库
+        # 第二条：白图标修复
         bar2 = QtWidgets.QHBoxLayout()
         bar2.setSpacing(8)
         self.btn_fix = QtWidgets.QPushButton('一键修复白图标')
         self.btn_fix.clicked.connect(self.on_fix_icons)
         bar2.addWidget(self.btn_fix)
-        self.btn_lib = QtWidgets.QPushButton('生成图标库')
-        self.btn_lib.clicked.connect(self.on_build_lib)
-        self.btn_lib.setToolTip('按本机程序和你电脑上的软件补齐四套图标库；'
-                                '库里已经有的图标一律不动')
-        bar2.addWidget(self.btn_lib)
         hint2 = QtWidgets.QLabel('白图标＝图标缓存坏了 / 图标文件被删 / 程序本身没图标')
         hint2.setObjectName('muted')
         bar2.addWidget(hint2)
@@ -429,6 +428,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.log.setFixedHeight(92)
         root.addWidget(self.log)
 
+        # 第二页：鼠标皮肤
+        self.cursor_page = CursorPage(self)
+        self.tabs.addTab(self.cursor_page, '鼠标皮肤')
+
     def _strong(self, text):
         lb = QtWidgets.QLabel(text)
         lb.setStyleSheet('font-weight:600; font-size:14px; color:#dfe6f5;')
@@ -471,8 +474,8 @@ class MainWindow(QtWidgets.QMainWindow):
         menu.addSeparator()
         act_apply = menu.addAction('应用到停靠栏 + 桌面')
         act_apply.triggered.connect(lambda: self._tray_then(self.on_apply))
-        act_lib = menu.addAction('换一套图标库 …')
-        act_lib.triggered.connect(lambda: self._tray_then(self.open_library))
+        act_cursor = menu.addAction('换鼠标皮肤 …')
+        act_cursor.triggered.connect(lambda: self._tray_then(self.open_cursors))
         act_fix = menu.addAction('一键修复白图标')
         act_fix.triggered.connect(lambda: self._tray_then(self.on_fix_icons))
         act_back = menu.addAction('还原原图标')
@@ -545,7 +548,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self._tray_hint_shown:
             self.tray.showMessage(
                 '图标皮肤',
-                '窗口已收进托盘；右键托盘图标可以应用图标、换图标库或退出。',
+                '窗口已收进托盘；右键托盘图标可以应用图标、换鼠标皮肤或退出。',
                 QtWidgets.QSystemTrayIcon.MessageIcon.Information, 4000)
             self._tray_hint_shown = True
             self.settings.setValue('ui/tray_hint_shown', True)
@@ -792,11 +795,11 @@ class MainWindow(QtWidgets.QMainWindow):
         elif not pack_name:
             base = '还没有选中图标包：先在左上角「图标包」里挑一套'
         elif not icons:
-            base = ('「%s」还是空包\n在图标库里点「导入图片」，或把图拖进右栏的虚线框现做一张'
+            base = ('「%s」还是空包\n把 png / jpg / ico 拖进右栏的虚线框，现做一张'
                     % pack_name)
         else:
-            base = ('「%s」里没有名为「%s」的图标\n两种补法：右键这一行「从图标库里挑一张」；'
-                    '把 png / jpg / ico 拖进右栏的虚线框' % (pack_name, t.icon_name))
+            base = ('「%s」里没有名为「%s」的图标\n把图拖进右栏的虚线框，或右键这一行「选本机图片或 ico…」'
+                    % (pack_name, t.icon_name))
         if getattr(t, 'writable', True) is False:
             base += ('\n注意：这条快捷方式在公共桌面，普通权限改不动，'
                      '应用失败时可以点提示里的「以管理员身份重启」')
@@ -1173,48 +1176,6 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._start(work, done)
 
-    # ---------- 图标库 ----------
-    def on_build_lib(self):
-        menu = QtWidgets.QMenu(self)
-        actions = {}
-        machine_act = menu.addAction('按本机程序补齐四套（霓虹/玻璃/科技/纯logo）')
-        actions[machine_act] = []
-        menu.addSeparator()
-        for key, name, desc in libs.STYLES:
-            act = menu.addAction('%s —— %s' % (name, desc))
-            actions[act] = [key]
-        menu.addSeparator()
-        all_act = menu.addAction('全部生成（%d 套一起）' % len(libs.STYLES))
-        actions[all_act] = [k for k, _n, _d in libs.STYLES]
-        chosen = menu.exec(self.btn_lib.mapToGlobal(
-            QtCore.QPoint(0, self.btn_lib.height())))
-        if chosen is None:
-            return
-        keys = actions.get(chosen, [])
-
-        def work(log=None):
-            # 先把本机程序自己的图标算进四套包（库里已有的不动）
-            logos = self._library_logos()
-            added = libs.build_from_logos(logos, log=log) if logos else {}
-            if added:
-                log('按本机程序补齐：%s'
-                    % '、'.join('%s +%d' % (k, v) for k, v in added.items()))
-            last = ''
-            for k in keys:
-                log('正在生成：%s' % dict((s[0], s[1]) for s in libs.STYLES)[k])
-                last, count = libs.build_library(k, log=log)
-                log('「%s」完成，共 %d 个' % (last, count))
-            return last or (list(added)[0] if added else '')
-
-        def done(name):
-            self._end_busy()
-            self._lib_autofill_done = True
-            if name:
-                self.reload_packs(name)
-                self.write_log('图标库已生成并切换：%s' % name)
-
-        self._start(work, done)
-
     # ---------- 拖图换图标（右侧预览框） ----------
     def on_drop_icon(self, paths):
         sel = self.selected_targets()
@@ -1252,44 +1213,14 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _change_menu(self, t):
         menu = QtWidgets.QMenu(self)
-        a_lib = menu.addAction('从图标库里挑一张…')
         a_file = menu.addAction('选本机图片或 ico…')
         menu.addSeparator()
         a_orig = menu.addAction('换回程序自带图标')
         got = menu.exec(QtGui.QCursor.pos())
-        if got is a_lib:
-            self._change_from_lib(t)
-        elif got is a_file:
+        if got is a_file:
             self._change_from_file(t)
         elif got is a_orig:
             self._restore_original(t)
-
-    def _change_from_lib(self, t):
-        pack_name = self.current_pack()
-        if not pack_name:
-            QtWidgets.QMessageBox.information(self, '提示', '先在主界面选一个图标包')
-            return
-        dlg = LibraryDialog(self, pack_name, pick=True)
-        if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted or not dlg.picked_icon:
-            return
-        src_pack, icon_name, ico = dlg.picked_icon
-        if not os.path.exists(ico):
-            QtWidgets.QMessageBox.warning(self, '图没了', '这张图标文件不见了：%s' % ico)
-            return
-
-        def work(log=None):
-            # 图标库只读：换图标只写进 custom 目录，不改库里那张
-            shutil.copyfile(ico, packs.custom_icon_path(t))
-            log('[更改] %s ← %s / %s' % (t.label, src_pack, icon_name))
-            return A.apply_pack(pack_name, [t], only_keys={t.key}, log=log)
-
-        def done(res):
-            self._end_busy()
-            self.reload_packs(pack_name)
-            self.write_log('「%s」的图标已换成 %s 里的「%s」' % (t.label, src_pack, icon_name))
-
-        self.write_log('正在给「%s」换图标 …' % t.label)
-        self._start(work, done)
 
     def _change_from_file(self, t):
         path, _f = QtWidgets.QFileDialog.getOpenFileName(
@@ -1353,12 +1284,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._start(work, done)
 
-    # ---------- 图标库窗口 ----------
-    def open_library(self):
-        dlg = LibraryDialog(self, self.current_pack())
-        if dlg.exec() == QtWidgets.QDialog.DialogCode.Accepted and dlg.picked:
-            self.reload_packs(dlg.picked)
-            self.write_log('已切换到图标包：%s' % dlg.picked)
+    # ---------- 页签 ----------
+    def open_cursors(self):
+        self.tabs.setCurrentWidget(self.cursor_page)
+        self.cursor_page.refresh()
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
 
 
 def main():
