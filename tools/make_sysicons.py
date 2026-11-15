@@ -5,8 +5,8 @@
 图标用白色剪影画出来，和「纯logo版」里其它图标（白色标志）同一套语言，
 再由 libs 里的四种风格各生成一份，六套包就都覆盖到了。
 
-    python tools\make_sysicons.py            # 生成并写入所有包
-    python tools\make_sysicons.py --dry      # 只看会写哪些
+    python tools/make_sysicons.py           # 生成并写入所有包
+    python tools/make_sysicons.py --dry     # 只看会写哪些
 """
 import os
 import sys
