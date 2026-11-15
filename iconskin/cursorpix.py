@@ -21,6 +21,7 @@ def _dib_to_image(blob):
     w, h2 = struct.unpack('<ii', blob[4:12])
     bpp = struct.unpack('<H', blob[14:16])[0]
     comp = struct.unpack('<I', blob[16:20])[0]
+    clr_used = struct.unpack('<I', blob[32:36])[0] if len(blob) >= 36 else 0
     if comp not in (0, 3):
         raise ValueError('位图的压缩方式不认识：%d' % comp)
     if w <= 0 or w > 1024:
@@ -28,7 +29,24 @@ def _dib_to_image(blob):
     h = abs(h2) // 2
     bottom_up = h2 > 0
     head = bi_size if 40 <= bi_size <= len(blob) else 40
-    data = blob[head:]
+
+    # 1/4/8 位的单色或索引色光标（Windows 自带的 cross/beam 那类就是 1 位），
+    # 头部后面跟着调色板，再后面才是像素
+    palette = []
+    pix_off = head
+    if bpp in (1, 4, 8):
+        n = clr_used or (1 << bpp)
+        n = max(2, min(n, 256))
+        pal_end = head + 4 * n
+        if pal_end <= len(blob):
+            for i in range(n):
+                b, g, r, _a = struct.unpack('<BBBB', blob[head + i * 4:head + i * 4 + 4])
+                palette.append((r, g, b, 255))
+            pix_off = pal_end
+    if bpp == 1 and not palette:
+        palette = [(0, 0, 0, 255), (255, 255, 255, 255)]
+
+    data = blob[pix_off:]
     stride = ((w * bpp + 31) // 32) * 4
     need = stride * h
     if len(data) < need:
@@ -42,12 +60,24 @@ def _dib_to_image(blob):
         img = Image.frombytes('RGBA', (w, h), raw, 'raw', 'BGRA', 0, 1)
         if img.getchannel('A').getextrema()[1] == 0:
             # 老光标把 alpha 全填 0，透明度全在 AND 掩码里
-            img = _apply_mask(img, data, head + need)
+            img = _apply_mask(img, blob, pix_off + need)
         return img
     if bpp == 24:
         img = Image.frombytes('RGB', (w, h), raw, 'raw', 'BGR', 0, 1).convert('RGBA')
-        return _apply_mask(img, data, head + need)
-    raise ValueError('%d 位的光标没做，换个 32 位的图' % bpp)
+        return _apply_mask(img, blob, pix_off + need)
+    if bpp in (1, 4, 8):
+        img = Image.new('RGBA', (w, h), (0, 0, 0, 255))
+        px = img.load()
+        per = 8 // bpp
+        maskv = (1 << bpp) - 1
+        for y in range(h):
+            row = rows[y]
+            for x in range(w):
+                idx = (row[x // per] >> ((per - 1 - (x % per)) * bpp)) & maskv
+                if idx < len(palette):
+                    px[x, y] = palette[idx]
+        return _apply_mask(img, blob, pix_off + need)
+    raise ValueError('%d 位的光标没做' % bpp)
 
 
 def _apply_mask(img, data, mask_off):

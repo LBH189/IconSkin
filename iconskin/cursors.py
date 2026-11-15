@@ -40,6 +40,43 @@ SLOTS = [
 
 EXTS = ('.cur', '.ani')
 
+# Windows 自带的这套指针，就躺在 C:\Windows\Cursors 里。
+# 注册表里没有值（也就是"Windows 默认"方案）时，按这些文件名去找，
+# 找到就能在预览里画出来，不至于只写一句"系统内置"。
+BUILTIN = {
+    'Arrow': ('aero_arrow.cur', 'arrow_r.cur', 'arrow.cur'),
+    'Help': ('aero_helpsel.cur', 'help_r.cur'),
+    'AppStarting': ('aero_working.ani', 'lappstrt.cur'),
+    'Wait': ('aero_busy.ani', 'wait_r.cur'),
+    'Crosshair': ('aero_cross.cur', 'cross_r.cur'),
+    'IBeam': ('aero_ibeam.cur', 'beam_r.cur'),
+    'NWPen': ('aero_pen.cur', 'pen_r.cur'),
+    'No': ('aero_unavail.cur', 'no_r.cur'),
+    'SizeNS': ('aero_ns.cur',),
+    'SizeWE': ('aero_ew.cur',),
+    'SizeNWSE': ('aero_nwse.cur',),
+    'SizeNESW': ('aero_nesw.cur',),
+    'SizeAll': ('aero_move.cur',),
+    'UpArrow': ('aero_up.cur', 'up_r.cur'),
+    'Hand': ('aero_link.cur', 'link_i.cur'),
+    'Pin': ('aero_pin.cur', 'pin_r.cur'),
+    'Person': ('aero_person.cur', 'person_r.cur'),
+}
+
+
+def system_dir():
+    return os.path.join(os.environ.get('SystemRoot') or r'C:\Windows', 'Cursors')
+
+
+def builtin_file(slot):
+    """这个位置在"Windows 默认"方案下用的是哪个文件；找不到就返回空"""
+    folder = system_dir()
+    for name in BUILTIN.get(slot, ()):
+        p = os.path.join(folder, name)
+        if os.path.exists(p):
+            return p
+    return ''
+
 
 def available_slots():
     """要处理的位置

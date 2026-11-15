@@ -282,11 +282,11 @@ class CursorPage(QtWidgets.QWidget):
         return slot
 
     def _file_for(self, slot):
-        """先用这次选好的，没有就用系统里现在用的"""
+        """先用这次选好的，没有就用系统里现在用的，再没有就用 Windows 自带那个文件"""
         p = self.pending.get(slot)
         if p:
             return p
-        return cursors.read_current().get(slot) or ''
+        return cursors.read_current().get(slot) or cursors.builtin_file(slot)
 
     def show_state(self, slot):
         self.state = slot
@@ -335,9 +335,10 @@ class CursorPage(QtWidgets.QWidget):
                 if not os.path.exists(now):
                     nametxt += '（文件不在了）'
             else:
-                nametxt = '（系统内置）'
+                builtin = cursors.builtin_file(slot)
+                nametxt = '系统内置 · %s' % os.path.basename(builtin) if builtin else '（系统内置）'
             it2 = QtWidgets.QTableWidgetItem(nametxt)
-            it2.setToolTip(now or '系统自带指针')
+            it2.setToolTip(now or 'Windows 自带指针')
             self.table.setItem(r, 1, it2)
             todo = self.pending.get(slot)
             btn = QtWidgets.QPushButton('选…')
