@@ -78,6 +78,16 @@ class CursorPreview(QtWidgets.QWidget):
         self.update()
         self.timer.start(max(30, self.delays[self.idx]))
 
+    def hideEvent(self, event):
+        # 页签切走以后别在后台空转
+        self.timer.stop()
+        super().hideEvent(event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if len(self.frames) > 1 and not self.timer.isActive():
+            self.timer.start(max(30, self.delays[self.idx]))
+
     def paintEvent(self, event):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)

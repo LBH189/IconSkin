@@ -30,6 +30,7 @@ def read_all(lnk):
 
 
 def main():
+    packs.ensure_starter()
     tmp = tempfile.mkdtemp(prefix='iconskin_lnk_')
     lnk = os.path.join(tmp, '属性保留.lnk')
 

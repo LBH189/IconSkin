@@ -23,14 +23,14 @@ SLOTS = [
     ('Help', '帮助选择', ('help', 'helpsel', '帮助')),
     ('AppStarting', '后台运行', ('working', 'appstarting', 'background', '后台')),
     ('Wait', '忙', ('busy', 'wait', 'thinking', '等待', '忙')),
-    ('Crosshair', '精确选择', ('cross', 'crosshair', '精准', '十字')),
+    ('Crosshair', '精确选择', ('cross', 'crosshair', 'precision', 'precise', '精准', '十字')),
     ('IBeam', '文本选择', ('ibeam', 'text', 'beam', '文本', '输入')),
     ('NWPen', '手写', ('pen', 'nwpen', 'handwrite', '手写', '笔')),
     ('No', '不可用', ('unavail', 'no', 'forbidden', '禁止', '不可用')),
-    ('SizeNS', '垂直调整', ('ns', 'vert', 'size_ns', '上下')),
-    ('SizeWE', '水平调整', ('ew', 'horz', 'size_we', '左右')),
-    ('SizeNWSE', '对角线调整 1', ('nwse', 'diag1', '对角1')),
-    ('SizeNESW', '对角线调整 2', ('nesw', 'diag2', '对角2')),
+    ('SizeNS', '垂直调整', ('ns', 'vert', 'vertical', 'verres', 'vertres', 'size_ns', '上下')),
+    ('SizeWE', '水平调整', ('ew', 'horz', 'horires', 'horzres', 'horizontal', 'size_we', '左右')),
+    ('SizeNWSE', '对角线调整 1', ('nwse', 'diag1', 'diares1', 'diagres1', 'diagonal1', '对角1')),
+    ('SizeNESW', '对角线调整 2', ('nesw', 'diag2', 'diares2', 'diagres2', 'diagonal2', '对角2')),
     ('SizeAll', '移动', ('move', 'sizeall', 'all', '移动')),
     ('UpArrow', '备用选择', ('up', 'alternate', 'uparrow', '备用')),
     ('Hand', '链接选择', ('link', 'hand', '链接', '手')),
@@ -42,24 +42,14 @@ EXTS = ('.cur', '.ani')
 
 
 def available_slots():
-    """系统里真有这几个值没有（Win10/11 才有关联/位置/人员）"""
-    import winreg
-    out = []
-    try:
-        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, CURSOR_KEY)
-    except OSError:
-        return [s for s in SLOTS]
-    try:
-        for name, label, keys in SLOTS:
-            try:
-                winreg.QueryValueEx(key, name)
-            except OSError:
-                if name in ('Pin', 'Person'):
-                    continue
-            out.append((name, label, keys))
-    finally:
-        key.Close()
-    return out
+    """要处理的位置
+
+    以前是「注册表里没这个值就不列出来」，结果一按"还原 Windows 默认"（值被删干净），
+    关联选择 / 位置选择 / 人员选择三行就整排消失，表格从 17 行变 15 行。
+    现在固定按 SLOTS 全列；这台机器上本来没有的值，写进去也只是多一条，
+    系统不认的会自动忽略，不影响别的。
+    """
+    return list(SLOTS)
 
 
 def read_current():
@@ -121,7 +111,11 @@ def guess_slot(filename):
 
 
 def scan_folder(folder):
-    """一个文件夹里的光标，按文件名对到位置上；返回 (mapping, 没认出来的)"""
+    """一个文件夹里的光标，按文件名对到位置上
+
+    返回 (mapping, 没认出来的)。同一个位置有多个文件（比如一套里带了好几种尺寸、
+    或者 "Bonus" 子里还有变体）时只留第一个，多的直接忽略，不算"没认出来"。
+    """
     mapping, unknown = {}, []
     names = available_slots()
     valid = {n for n, _l, _k in names}
@@ -132,10 +126,11 @@ def scan_folder(folder):
                 files.append(os.path.join(root, fn))
     for p in sorted(files):
         slot = guess_slot(p)
-        if slot and slot in valid and slot not in mapping:
-            mapping[slot] = p
-        else:
+        if not slot:
             unknown.append(p)
+            continue
+        if slot in valid and slot not in mapping:
+            mapping[slot] = p
     return mapping, unknown
 
 

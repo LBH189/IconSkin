@@ -7,7 +7,6 @@
     单色白    透明底白色剪影 + 柔影，适合壁纸颜色比较花的时候
 """
 import os
-import shutil
 
 from PIL import Image, ImageDraw, ImageFilter, ImageEnhance
 
