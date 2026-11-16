@@ -165,33 +165,44 @@ def apply_pack(pack_name, items, only_keys=None, log=None, restart=True, backup_
         log('系统图标共写 %d 项；桌面要按 F5 或等几秒才刷新（文件夹图标在部分 Windows 11 上会被系统忽略）'
             % sys_ok)
     if lnk_pairs:
-        # 先分流：公共桌面上那些快捷方式普通权限写不了，提前讲清楚
+        # 先分流：公共桌面上那些快捷方式普通权限写不了，普通权限那轮先跳过
         allowed, blocked = [], []
         for f, loc in lnk_pairs:
             (allowed if T.lnk_writable(f) else blocked).append((f, loc))
+        wr = T.write_lnk_icons(allowed) if allowed else {'ok': [], 'failed': []}
+        ok_files = list(wr.get('ok') or [])
+        lnk_failed = list(wr.get('failed') or [])
         if blocked:
-            denied_labels = [os.path.splitext(os.path.basename(f))[0] for f, _l in blocked]
-            log('[跳过] %d 个快捷方式在公共桌面，需要管理员权限：%s'
-                % (len(blocked), '、'.join(denied_labels[:8])))
-            for f, _l in blocked[:3]:
-                log('    一条：%s' % f)
-        lnk_pairs = allowed
-        if lnk_pairs:
-            wr = T.write_lnk_icons(lnk_pairs)
-            ok_files = wr.get('ok', [])
-            lnk_ok = len(ok_files)
-            lnk_failed = wr.get('failed', [])
-            log('桌面快捷方式 %d 个' % lnk_ok)
-            for f, why in lnk_failed[:8]:
-                log('[失败] %s：%s' % (os.path.basename(f), why))
-            if len(lnk_failed) > 8:
-                log('…另有 %d 个没写成' % (len(lnk_failed) - 8))
-            ok_set = {os.path.normcase(f) for f in ok_files}
-            for t in picked:
-                if (t.kind == 'desktop'
-                        and os.path.normcase(t.extra.get('file', '')) in ok_set):
-                    t.status = '已应用'
-                    t.applied = True
+            # 公共桌面：弹一次 UAC，以管理员身份重跑一次写入（还是同一个写入函数）
+            log('[提权] %d 个快捷方式在公共桌面，普通权限改不动，正在请求管理员权限（会弹一次 UAC）：%s'
+                % (len(blocked),
+                   '、'.join(os.path.splitext(os.path.basename(f))[0] for f, _l in blocked[:8])))
+            er = T.write_lnk_icons_elevated(blocked)
+            ok_files += list(er.get('ok') or [])
+            lnk_failed += list(er.get('failed') or [])
+            if er.get('denied'):
+                log('[跳过] 没拿到管理员权限，这几项没改：%s'
+                    % '、'.join(os.path.splitext(os.path.basename(f))[0] for f, _l in blocked[:8]))
+                denied_labels = [os.path.splitext(os.path.basename(f))[0] for f, _l in blocked]
+            else:
+                ok_blocked = {os.path.normcase(f) for f in (er.get('ok') or [])}
+                denied_labels = [os.path.splitext(os.path.basename(f))[0]
+                                 for f, _l in blocked
+                                 if os.path.normcase(f) not in ok_blocked]
+                if ok_blocked:
+                    log('已用管理员权限写入 %d 个公共桌面快捷方式' % len(ok_blocked))
+        lnk_ok = len(ok_files)
+        log('桌面快捷方式 %d 个' % lnk_ok)
+        for f, why in lnk_failed[:8]:
+            log('[失败] %s：%s' % (os.path.basename(f), why))
+        if len(lnk_failed) > 8:
+            log('…另有 %d 个没写成' % (len(lnk_failed) - 8))
+        ok_set = {os.path.normcase(f) for f in ok_files}
+        for t in picked:
+            if (t.kind == 'desktop'
+                    and os.path.normcase(t.extra.get('file', '')) in ok_set):
+                t.status = '已应用'
+                t.applied = True
 
 
     if dock_pairs and restart:

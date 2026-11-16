@@ -33,6 +33,40 @@ def _install_zh(app):
     return False
 
 
+def _fix_lnk_mode(argv):
+    """管理员身份被拉起来时走这里：只写快捷方式图标的 IconLocation，写完就退
+
+    参数：--fix-lnk=<json> --fix-result=<json>
+    不动界面、不留窗口，结果写进 result 文件给外面那次读。
+    """
+    import json
+    from iconskin import targets as T
+
+    def arg(name):
+        for a in argv:
+            if a.startswith(name + '='):
+                return a[len(name) + 1:].strip('"')
+        return ''
+
+    data_file = arg('--fix-lnk')
+    result_file = arg('--fix-result')
+    if not data_file:
+        return 1
+    try:
+        with open(data_file, 'r', encoding='utf-8') as fh:
+            items = json.load(fh)
+        pairs = [(it['file'], it['icon']) for it in items]
+    except (OSError, ValueError, KeyError):
+        return 1
+    res = T.write_lnk_icons(pairs)
+    if result_file:
+        with open(result_file, 'w', encoding='utf-8') as fh:
+            json.dump({'ok': res.get('ok') or [],
+                       'failed': [list(x) for x in (res.get('failed') or [])]},
+                      fh, ensure_ascii=False)
+    return 0
+
+
 def main():
     from PySide6 import QtGui, QtWidgets
 
@@ -47,4 +81,6 @@ def main():
 
 
 if __name__ == '__main__':
+    if any(a.startswith('--fix-lnk=') for a in sys.argv[1:]):
+        sys.exit(_fix_lnk_mode(sys.argv[1:]))
     main()

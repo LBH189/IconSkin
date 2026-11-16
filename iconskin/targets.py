@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """目标扫描：Nexus 停靠栏项目、桌面快捷方式。"""
+import ctypes
 import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import winreg
@@ -605,6 +607,60 @@ def write_lnk_icons(pairs):
     except OSError:
         pass
     return res
+
+
+def write_lnk_icons_elevated(pairs, timeout=120):
+    """改公共桌面上的快捷方式：弹一次 UAC，把写图标这件小事交给管理员身份的自己做
+
+    复用同一个写入函数（不是另写一套）：以管理员身份重新跑一次本程序，
+    带上 --fix-lnk 参数，只做写入、不留窗口，写完把结果写到 --fix-result 里。
+    返回 {'ok': [...], 'failed': [(file, 原因)...], 'denied': 是否被拒绝了 UAC}
+    """
+    if not pairs:
+        return {'ok': [], 'failed': [], 'denied': False}
+    data_file = _lnk_json(pairs)
+    result_file = data_file[:-5] + '_result.json'
+    try:
+        os.unlink(result_file)
+    except OSError:
+        pass
+    flags = '--fix-lnk="%s" --fix-result="%s"' % (data_file, result_file)
+    if getattr(sys, 'frozen', False):
+        params = flags
+    else:
+        # 源码模式：明确指 main.py，不能拿 sys.argv[0]（那可能是调用方自己的脚本）
+        runner = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                              'main.py')
+        params = '"%s" %s' % (runner, flags)
+    try:
+        rc = ctypes.windll.shell32.ShellExecuteW(None, 'runas', sys.executable, params, None, 0)
+    except OSError:
+        rc = 0
+    if rc <= 32:                 # 1223 = 用户在 UAC 点了「否」
+        return {'ok': [], 'failed': [(f, '没拿到管理员权限') for f, _i in pairs],
+                'denied': True}
+    got = None
+    for _ in range(int(timeout * 3)):          # 最多等 timeout 秒
+        if os.path.exists(result_file):
+            time.sleep(0.3)
+            try:
+                with open(result_file, 'r', encoding='utf-8') as fh:
+                    got = json.load(fh)
+            except (OSError, ValueError):
+                got = None
+            break
+        time.sleep(0.3)
+    for p in (data_file, result_file):
+        try:
+            os.unlink(p)
+        except OSError:
+            pass
+    if not got:
+        return {'ok': [], 'failed': [(f, '管理员那次没跑完') for f, _i in pairs],
+                'denied': False}
+    return {'ok': list(got.get('ok') or []),
+            'failed': [tuple(x) for x in (got.get('failed') or [])],
+            'denied': False}
 
 
 # ---------- Nexus 进程 ----------

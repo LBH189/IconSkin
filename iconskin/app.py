@@ -1020,16 +1020,13 @@ class MainWindow(QtWidgets.QMainWindow):
             if len(only) > len(sel):
                 scope += '（连同同一程序的其它入口，共 %d 项）' % len(only)
         plan = A.plan_apply(pack_name, self.targets, only)
-        if plan['total'] == 0:
+        if plan['total'] == 0 and not plan['blocked']:
             has_dock_only = bool(plan['dock'])
             if not has_dock_only:
                 msg = ['「%s」没有可写的图标：' % pack_name]
                 if plan['missing']:
                     msg.append('· 包里没有对应图标 %d 项：%s'
                                % (len(plan['missing']), '、'.join(plan['missing'][:8])))
-                if plan['blocked']:
-                    msg.append('· 公共桌面没有写权限 %d 项：%s'
-                               % (len(plan['blocked']), '、'.join(plan['blocked'][:8])))
                 QtWidgets.QMessageBox.information(self, '没有可写的项', '\n'.join(msg))
                 return
 
@@ -1061,16 +1058,16 @@ class MainWindow(QtWidgets.QMainWindow):
                     self.write_log('[警告] 这几项注册表回读不一致：%s'
                                    % '、'.join(res['unverified'][:10]))
                 if res.get('lnk_denied'):
-                    self.write_log('其中 %d 个快捷方式在公共桌面，不进管理员权限改不了'
-                                   % res['lnk_denied'])
-                    ask = QtWidgets.QMessageBox.question(
-                        self, '需要管理员权限',
-                        '有 %d 个桌面快捷方式写在公共桌面上，普通权限改不动。\n'
-                        '要以管理员身份重启本程序再应用一次吗？（会弹一次 UAC）'
+                    self.write_log('[未写成] 这 %d 个公共桌面快捷方式没拿到管理员权限：%s'
+                                   % (res['lnk_denied'],
+                                      '、'.join(res.get('lnk_denied_labels') or [])))
+                    QtWidgets.QMessageBox.warning(
+                        self, '公共桌面这几项没改成',
+                        '有 %d 个桌面快捷方式写在公共桌面上（C:\\Users\\Public\\Desktop），\n'
+                        '必须用管理员权限才写得进去，这次提权没通过。\n\n'
+                        '再点一次「应用」，在弹出的 UAC 框里点「是」就行；\n'
+                        '或者右键本程序「以管理员身份运行」后再应用。'
                         % res['lnk_denied'])
-                    if ask == QtWidgets.QMessageBox.StandardButton.Yes:
-                        self._relaunch_as_admin()
-                        return
             self._refresh_statuses(pack_name)
 
         self._start(work, done)
@@ -1086,7 +1083,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     plan['total'])]
         skip = []
         if plan['blocked']:
-            skip.append('公共桌面没权限 %d 项' % len(plan['blocked']))
+            lines.append('其中 %d 个在公共桌面，应用时会弹一次 UAC 用管理员权限写' % len(plan['blocked']))
         if plan['missing']:
             skip.append('包里没有图标 %d 项' % len(plan['missing']))
         if skip:
@@ -1098,7 +1095,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if plan.get('sys'):
             detail += ['', '【系统图标】'] + plan['sys']
         if plan['blocked']:
-            detail += ['', '【跳过 · 需要管理员权限】'] + plan['blocked']
+            detail += ['', '【公共桌面 · 会弹 UAC 提权写入】'] + plan['blocked']
         if plan['missing']:
             detail += ['', '【跳过 · 包里没有同名图标】'] + plan['missing']
         box.setDetailedText('\n'.join(detail))
@@ -1112,18 +1109,6 @@ class MainWindow(QtWidgets.QMainWindow):
             btn_plain = None
         box.addButton('取消', QtWidgets.QMessageBox.ButtonRole.RejectRole)
         return box, btn_yes, btn_plain
-
-    def _relaunch_as_admin(self):
-        """以管理员身份重新拉起自己（用于修改公共桌面上的快捷方式）"""
-        import ctypes
-        exe = sys.executable
-        params = '' if getattr(sys, 'frozen', False) else '"%s"' % os.path.abspath(sys.argv[0])
-        rc = ctypes.windll.shell32.ShellExecuteW(None, 'runas', exe, params, None, 1)
-        if rc > 32:
-            self.write_log('已以管理员身份重新打开，请在新窗口里再点一次「应用」')
-            QtCore.QTimer.singleShot(300, self.close)
-        else:
-            self.write_log('[警告] 没能提权启动（错误码 %d），可以手动右键程序选「以管理员身份运行」' % rc)
 
     def on_revert(self):
         ok = QtWidgets.QMessageBox.question(
@@ -1249,8 +1234,20 @@ class MainWindow(QtWidgets.QMainWindow):
         def done(res):
             self._end_busy()
             self.reload_packs(pack_name)
-            self.write_log('「%s」的图标已换成 %s（已转成多尺寸 ico 并写入）'
-                           % (t.label, os.path.basename(path)))
+            denied = int((res or {}).get('lnk_denied') or 0)
+            wrote = int((res or {}).get('applied') or 0)
+            if denied and not wrote:
+                self.write_log('「%s」的图片已经存成图标，但这条快捷方式在公共桌面（%s），'
+                               '没拿到管理员权限，桌面上还是旧图标'
+                               % (t.label, t.extra.get('file', '')))
+                QtWidgets.QMessageBox.warning(
+                    self, '这项还没改到桌面上',
+                    '「%s」的快捷方式在 C:\\Users\\Public\\Desktop，普通权限写不进去。\n\n'
+                    '再换一次时，UAC 弹出来点「是」就能写进去；\n'
+                    '也可以右键本程序「以管理员身份运行」后再换。' % t.label)
+            else:
+                self.write_log('「%s」的图标已换成 %s（已转成多尺寸 ico 并写入）'
+                               % (t.label, os.path.basename(path)))
             self._refresh_statuses(pack_name)
             self.on_preview()
 
