@@ -18,8 +18,9 @@ from . import packs
 from . import targets as T
 from .jobs import Job
 from .cursorpage import CursorPage
+from .uifx import ButtonGlow, use_hand_cursor
 
-QSS = QSS = """
+QSS = """
 /* 底色：整体深色，卡片浮一层，层次靠 surface / border 区分（亚克力在 Qt 里没有原生模糊，
    用"多层半透表面 + 细描边"做出同样的分层感） */
 QWidget { background:#111419; color:#e9eefb; font-family:"Microsoft YaHei UI"; font-size:13px; }
@@ -338,6 +339,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._build()
         self._build_tray()
+        use_hand_cursor(self)       # 按钮统一小手光标
         QtCore.QTimer.singleShot(60, self.scan_targets)
 
     # ---------- 界面 ----------
@@ -373,7 +375,9 @@ class MainWindow(QtWidgets.QMainWindow):
         head.addWidget(self.btn_revert)
         self.btn_apply = QtWidgets.QPushButton('应用到停靠栏 + 桌面')
         self.btn_apply.setObjectName('primary')
+        self.btn_apply.setMinimumHeight(38)
         self.btn_apply.clicked.connect(self.on_apply)
+        self.btn_glow = ButtonGlow(self.btn_apply)
         head.addWidget(self.btn_apply)
         root.addLayout(head)
 
@@ -916,19 +920,22 @@ class MainWindow(QtWidgets.QMainWindow):
         t = sel[0]
         icon = self._live_icon_string(t)
         self._pv_key = icon
+        # 快捷方式只写了「,0」（有序号没路径）时也算没图标：以前把 ',0' 当有值，
+        # 于是不走兜底、直接报「读不到这张图标」，其实它用的是目标程序自带的图标
+        has_path = bool(self._split_icon(icon)[0].strip())
         img, note = self._load_icon_string(icon, t)
         more = '' if len(sel) == 1 else '（选了 %d 项，先看第一项）' % len(sel)
-        if img is None and not icon:
+        if img is None and not has_path:
             img = self._fallback_icon(t, note)
             if img is not None:
                 self._set_preview(img)
                 return
         if img is None:
             self._set_preview(Image.new('RGBA', (256, 256), (0, 0, 0, 0)))
-            if t.extra.get('system') and not icon:
+            if t.extra.get('system') and not has_path:
                 self.lbl_note.setText('「%s」是 Nexus 自己画的，没有图标文件可读%s'
                                       % (t.icon_name, more))
-            elif t.kind == 'system' and not icon:
+            elif t.kind == 'system' and not has_path:
                 self.lbl_note.setText('「%s」现在用的是系统默认图标，没有可读的图标文件%s'
                                       % (t.icon_name, more))
             else:
@@ -1020,6 +1027,21 @@ class MainWindow(QtWidgets.QMainWindow):
             return None, ''
         if not os.path.exists(path):
             return None, '文件不在了：%s' % path
+        if path.lower().endswith('.lnk'):
+            # 停靠栏项有时把「快捷方式路径,0」整条记下来（比如 D:\ps\图标皮肤.lnk,0），
+            # 快捷方式不是 PE，直接读 exe 头当然读不出来，先解析成它指向的目标
+            real = ''
+            try:
+                real = T.icon_source(path)
+            except Exception:       # noqa: BLE001
+                real = ''
+            if real and os.path.exists(real):
+                path = real
+            else:
+                img2, _h = core.shell_icon_image(path)
+                if img2 is not None:
+                    return img2, os.path.basename(path)
+                return None, '文件不在了：%s' % path
         if path.lower().endswith(('.ico', '.png', '.bmp', '.jpg', '.jpeg', '.gif', '.webp')):
             try:
                 with Image.open(path) as im:

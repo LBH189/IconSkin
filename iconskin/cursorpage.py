@@ -6,6 +6,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import cursorpix
 from . import cursors
+from .uifx import ButtonGlow, use_hand_cursor
 
 # 预览上那排按钮：几个最常看的位置
 PREVIEW_STATES = [
@@ -167,8 +168,10 @@ class CursorPage(QtWidgets.QWidget):
         head.addWidget(self.btn_default)
         self.btn_apply = QtWidgets.QPushButton('应用这套鼠标')
         self.btn_apply.setObjectName('primary')
+        self.btn_apply.setMinimumHeight(38)
         self.btn_apply.clicked.connect(self.on_apply)
         head.addWidget(self.btn_apply)
+        self.btn_glow = ButtonGlow(self.btn_apply)
         root.addLayout(head)
 
         bar = QtWidgets.QHBoxLayout()
@@ -360,6 +363,7 @@ class CursorPage(QtWidgets.QWidget):
         for name2, path, n in cursors.list_local_sets():
             self.cb_sets.addItem('%s（%d 个）' % (name2, n), path)
         self.show_state(self.state)
+        use_hand_cursor(self)       # 行里的「选…」是每次刷新新建的，光标要跟着补
 
     # ---------- 各种操作 ----------
     def _pick_one(self, slot):
