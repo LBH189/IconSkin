@@ -93,14 +93,14 @@ class CursorPreview(QtWidgets.QWidget):
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
         rect = self.rect().adjusted(0, 0, -1, -1)
         grad = QtGui.QLinearGradient(rect.topLeft(), rect.bottomRight())
-        grad.setColorAt(0, QtGui.QColor('#1b2029'))
-        grad.setColorAt(1, QtGui.QColor('#12151c'))
+        grad.setColorAt(0, QtGui.QColor('#1a212b'))
+        grad.setColorAt(1, QtGui.QColor('#10141b'))
         p.setBrush(grad)
-        p.setPen(QtGui.QPen(QtGui.QColor('#262b36')))
+        p.setPen(QtGui.QPen(QtGui.QColor('#262f3e')))
         p.drawRoundedRect(rect, 10, 10)
 
         # 一点网点，看着像桌面不是纯色块
-        p.setPen(QtGui.QPen(QtGui.QColor('#242a35')))
+        p.setPen(QtGui.QPen(QtGui.QColor('#212836')))
         for x in range(16, rect.width(), 24):
             for y in range(16, rect.height(), 24):
                 p.drawPoint(x, y)
@@ -118,13 +118,13 @@ class CursorPreview(QtWidgets.QWidget):
             p.setBrush(QtGui.QColor(91, 140, 255, 90))
             p.drawEllipse(dot, 4, 4)
             if len(self.frames) > 1:
-                p.setPen(QtGui.QColor('#6f7a92'))
+                p.setPen(QtGui.QColor('#7d889e'))
                 p.setFont(QtGui.QFont('Microsoft YaHei UI', 8))
                 p.drawText(rect.adjusted(10, 8, -10, 0),
                            QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignTop,
                            '%d/%d' % (self.idx + 1, len(self.frames)))
         else:
-            p.setPen(QtGui.QColor('#6f7a92'))
+            p.setPen(QtGui.QColor('#7d889e'))
             p.setFont(QtGui.QFont('Microsoft YaHei UI', 10))
             p.drawText(rect, QtCore.Qt.AlignmentFlag.AlignCenter,
                        self.error or '还没选光标文件')
@@ -343,6 +343,7 @@ class CursorPage(QtWidgets.QWidget):
             todo = self.pending.get(slot)
             btn = QtWidgets.QPushButton('选…')
             btn.setObjectName('mini')
+            btn.setFixedWidth(56)
             btn.clicked.connect(lambda _c=False, s=slot: self._pick_one(s))
             cell = QtWidgets.QWidget()
             h = QtWidgets.QHBoxLayout(cell)
