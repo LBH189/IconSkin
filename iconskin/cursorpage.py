@@ -508,20 +508,43 @@ class CursorPage(QtWidgets.QWidget):
         self.refresh()
 
     def on_default(self):
+        if cursors.is_default():
+            self.pending.clear()
+            self.state = 'Arrow'
+            self.refresh()
+            self.lbl_state.setText('现在本来就是 Windows 默认指针，没有要还原的')
+            self.win.write_log('点了「还原 Windows 默认」：现在已经是默认，没改动')
+            return
         try:
             cursors.backup_current()
-            cursors.restore_default()
+            cleared = cursors.restore_default()
         except Exception as e:       # noqa: BLE001
             QtWidgets.QMessageBox.warning(self, '没还原成功', str(e))
             return
-        self.win.write_log('鼠标已回到 Windows 默认指针')
+        self.pending.clear()
+        self.state = 'Arrow'
         self.refresh()
+        self.lbl_state.setText('已经是 Windows 默认指针了')
+        self.win.write_log('鼠标已回到 Windows 默认指针（清掉 %d 个位置）' % cleared)
 
     def on_back(self):
+        data = cursors.last_backup()
+        if not data:
+            QtWidgets.QMessageBox.information(
+                self, '没有记录', '还没换过光标，没有「换之前」那套可以回。')
+            return
         try:
             n = cursors.restore_backup()
         except Exception as e:       # noqa: BLE001
             QtWidgets.QMessageBox.information(self, '回不去', str(e))
             return
-        self.win.write_log('鼠标回到换之前那套（%d 个位置）' % n)
+        self.pending.clear()
+        self.state = 'Arrow'
         self.refresh()
+        if n:
+            self.lbl_state.setText('已回到换之前那套（%d 个位置）' % n)
+            self.win.write_log('鼠标回到换之前那套（%d 个位置）' % n)
+        else:
+            # 换之前本来就记的是 Windows 默认，清空就是「回去了」
+            self.lbl_state.setText('换之前就是 Windows 默认，已经清回默认指针')
+            self.win.write_log('换之前记的是 Windows 默认，已还原成默认指针')

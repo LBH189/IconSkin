@@ -122,10 +122,26 @@ def scheme_name():
 
 
 def _refresh():
-    """让 Windows 立刻重画光标"""
+    """让 Windows 立刻重画光标
+
+    只发 SPI_SETCURSORS 有时只改了注册表、屏幕上的指针还赖着旧的（看着就像"没还原"），
+    所以再广播一次系统设置变更，让各窗口自己去重新取指针。
+    """
     import ctypes
-    ctypes.windll.user32.SystemParametersInfoW(
+    u = ctypes.windll.user32
+    u.SystemParametersInfoW(
         SPI_SETCURSORS, 0, None, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE)
+    try:
+        u.SendMessageTimeoutW(0xFFFF, 0x001A, 0, ctypes.c_wchar_p('Control Panel\\Cursors'),
+                              0x0002, 500, None)
+    except Exception:       # noqa: BLE001
+        pass
+
+
+def is_default():
+    """当前方案是不是就是 Windows 默认（一个自定义位置都没有）"""
+    cur = read_current()
+    return not any(p and '\\cursors\\' not in p.lower() for p in cur.values())
 
 
 def guess_slot(filename):
@@ -266,13 +282,15 @@ def apply_mapping(mapping, name='我的光标'):
 
 
 def restore_default():
-    """回到 Windows 自带方案：清掉这些值，Scheme 归为系统默认"""
+    """回到 Windows 自带方案：清掉这些值，Scheme 归为系统默认；返回清掉几个位置"""
     import winreg
     key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, CURSOR_KEY, 0, winreg.KEY_ALL_ACCESS)
+    cleared = 0
     try:
         for name, _label, _keys in SLOTS:
             try:
                 winreg.DeleteValue(key, name)
+                cleared += 1
             except OSError:
                 pass
         winreg.SetValueEx(key, 'Scheme', 0, winreg.REG_SZ, 'Windows 默认')
@@ -280,6 +298,7 @@ def restore_default():
     finally:
         key.Close()
     _refresh()
+    return cleared
 
 
 def restore_backup():
