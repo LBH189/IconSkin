@@ -112,10 +112,15 @@ def apply_pack(pack_name, items, only_keys=None, log=None, restart=True, backup_
         backup_path = packs.backup(picked)
         log('已备份原图标：%s' % os.path.basename(backup_path))
 
+    # 先把 Nexus 的 exe 位置记下来：进程一关，再问「在哪」就没人答了
+    nexus_exe = T.nexus_path() if (dock_pairs and restart) else ''
     if dock_pairs and restart:
-        log('正在关闭 Nexus …')
-        T.run_ps('Stop-Process -Name Nexus -Force -ErrorAction SilentlyContinue')
-        time.sleep(2)
+        if nexus_exe:
+            log('正在关闭 Nexus …')
+            T.run_ps('Stop-Process -Name Nexus -Force -ErrorAction SilentlyContinue')
+            time.sleep(2)
+        else:
+            log('[警告] 没找到 Nexus.exe，这次不关它：图标要等 Nexus 下次自己启动才刷新')
 
     for t, ico in dock_pairs:
         T.write_dock_icon(t, ico)
@@ -205,9 +210,9 @@ def apply_pack(pack_name, items, only_keys=None, log=None, restart=True, backup_
                 t.applied = True
 
 
-    if dock_pairs and restart:
+    if dock_pairs and restart and nexus_exe:
         log('正在重启 Nexus …')
-        pid = T.restart_nexus()
+        pid = T.restart_nexus(nexus_exe)
         if pid:
             log('Nexus 已重启（PID %s）' % pid)
         else:
@@ -263,6 +268,7 @@ def revert_one(target, log=None, restart=False):
     自己的图标；系统图标删掉 HKCU 里那几条覆盖值，退回 Windows 默认的样子。
     """
     log = log or (lambda msg: None)
+    exe = T.nexus_path() if (restart and target.kind == 'dock') else ''
     if target.kind == 'dock':
         loc = ''
         if target.extra.get('system') == 'recycle':
@@ -280,7 +286,7 @@ def revert_one(target, log=None, restart=False):
                 log('[还原] 没找到回收站原图备份，主题位图没动')
         target.applied = False
         if restart and target.status != '未处理':
-            T.restart_nexus()
+            T.restart_nexus(exe)
         log('[还原] 停靠栏 · %s → 程序自带图标' % target.label)
         return ''
     if target.kind == 'system':
@@ -306,6 +312,7 @@ def revert_one(target, log=None, restart=False):
 def revert(items, log=None):
     """把停靠栏、桌面和系统图标全换回程序自带的样子"""
     log = log or (lambda msg: None)
+    exe = T.nexus_path()
     log('正在关闭 Nexus …')
     T.run_ps('Stop-Process -Name Nexus -Force -ErrorAction SilentlyContinue')
     time.sleep(2)
@@ -316,7 +323,7 @@ def revert(items, log=None):
         except Exception as e:          # noqa: BLE001
             failed.append(t.label)
             log('[失败] %s：%s' % (t.label, e))
-    T.restart_nexus()
+    T.restart_nexus(exe)
     log('已还原成程序自带图标')
     return failed
 

@@ -1091,6 +1091,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         def work(log=None):
             has_dock = any(m.kind == 'dock' for m in members)
+            exe = T.nexus_path() if has_dock else ''
             if has_dock:
                 log('正在关闭 Nexus 以便改回原图标 …')
                 T.run_ps('Stop-Process -Name Nexus -Force -ErrorAction SilentlyContinue')
@@ -1098,7 +1099,7 @@ class MainWindow(QtWidgets.QMainWindow):
             for m in members:
                 A.revert_one(m, log=log)
             if has_dock:
-                T.restart_nexus()
+                T.restart_nexus(exe)
             T.refresh_icon_cache()
             return True
 

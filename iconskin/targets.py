@@ -665,38 +665,59 @@ def nexus_alive():
 
 
 def nexus_path():
+    """Nexus 的 exe 在哪。进程没在跑时也必须找得着，否则关掉就回不来了"""
     out = run_ps("(Get-Process -Name Nexus -ErrorAction SilentlyContinue | "
                  "Select-Object -First 1).Path")
-    p = out.strip().splitlines()
-    p = p[0].strip() if p else ''
-    if p and os.path.exists(p):
-        return p
-    for guess in (r'D:\Winstep\Nexus.exe', r'C:\Program Files\Winstep\Nexus.exe',
-                  r'C:\Program Files (x86)\Winstep\Nexus.exe'):
-        if os.path.exists(guess):
-            return guess
+    p = [x.strip() for x in out.strip().splitlines() if x.strip()]
+    if p and os.path.exists(p[0]):
+        return p[0]
+    # 开始菜单里的快捷方式指向哪，就是装在哪
+    out = run_ps(
+        "$s = New-Object -ComObject WScript.Shell; "
+        "Get-ChildItem \"$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\" "
+        "-Filter 'Nexus.lnk' -Recurse -ErrorAction SilentlyContinue | "
+        "ForEach-Object { $s.CreateShortcut($_.FullName).TargetPath }")
+    for line in out.strip().splitlines():
+        line = line.strip()
+        if line.lower().endswith('.exe') and os.path.exists(line):
+            return line
+    cands = []
+    for base in (os.environ.get('ProgramFiles'), os.environ.get('ProgramFiles(x86)')):
+        if base:
+            cands.append(os.path.join(base, 'Winstep', 'Nexus.exe'))
+    for letter in 'CDEFGH':
+        cands.append('%s:\\Program Files\\Winstep\\Nexus.exe' % letter)
+        cands.append('%s:\\Program Files (x86)\\Winstep\\Nexus.exe' % letter)
+        cands.append('%s:\\Winstep\\Nexus.exe' % letter)
+    for c in cands:
+        if os.path.exists(c):
+            return c
     return ''
 
 
-def restart_nexus():
-    """重启 Nexus，返回新进程 PID；起不来返回 0"""
-    exe = nexus_path()
+def restart_nexus(exe=None):
+    """重启 Nexus，返回新进程 PID；起不来返回 0
+
+    已经杀掉进程就查不到 exe 路径了，所以调用前最好先 nexus_path() 取好传进来。
+    """
+    exe = exe or nexus_path()
     run_ps("Stop-Process -Name Nexus -Force -ErrorAction SilentlyContinue")
     time.sleep(1)
     if not exe:
         return 0
-    try:
-        subprocess.Popen([exe], cwd=os.path.dirname(exe),
-                         creationflags=0x08000000, close_fds=True)
-    except OSError:
-        return 0
-    for _ in range(20):          # 最多等 10 秒确认真的起来了
-        time.sleep(0.5)
-        out = run_ps("(Get-Process -Name Nexus -ErrorAction SilentlyContinue | "
-                     "Select-Object -First 1).Id").strip()
-        pid = out.splitlines()[0].strip() if out.strip() else ''
-        if pid.isdigit():
-            return int(pid)
+    for _attempt in range(2):    # 起不来就再拉一次，别把 Nexus 扔在关着的状态
+        try:
+            subprocess.Popen([exe], cwd=os.path.dirname(exe),
+                             creationflags=0x08000000, close_fds=True)
+        except OSError:
+            return 0
+        for _ in range(20):      # 最多等 10 秒确认真的起来了
+            time.sleep(0.5)
+            out = run_ps("(Get-Process -Name Nexus -ErrorAction SilentlyContinue | "
+                         "Select-Object -First 1).Id").strip()
+            pid = out.splitlines()[0].strip() if out.strip() else ''
+            if pid.isdigit():
+                return int(pid)
     return 0
 
 
