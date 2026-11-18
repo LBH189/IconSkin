@@ -1,10 +1,10 @@
 ; 图标皮肤 IconSkin 安装程序脚本
 ; 用 Inno Setup 6 编译：ISCC.exe tools\installer.iss
-; 产物：发布\IconSkin-Setup-1.0.4.exe
+; 产物：发布\IconSkin-Setup-1.0.5.exe
 
 #define MyAppName "图标皮肤"
 #define MyAppExeName "IconSkin.exe"
-#define MyAppVersion "1.0.4"
+#define MyAppVersion "1.0.5"
 #define MyAppPublisher "LBH189"
 #define MyAppURL "https://github.com/LBH189/IconSkin"
 

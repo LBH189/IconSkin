@@ -10,7 +10,7 @@
 
 | 文件 | 怎么用 |
 | --- | --- |
-| `IconSkin-Setup-1.0.4.exe` | 安装版，默认装在 `%LOCALAPPDATA%\Programs\IconSkin`，不弹 UAC；开始菜单、桌面都有快捷方式 |
+| `IconSkin-Setup-1.0.5.exe` | 安装版，默认装在 `%LOCALAPPDATA%\Programs\IconSkin`，不弹 UAC；开始菜单、桌面都有快捷方式 |
 | `IconSkin.exe` | 绿色版单文件，双击就跑，不写安装项 |
 | `IconSkin-source-*.zip` | 源码，`pip install -r requirements.txt` 后 `python main.py` |
 

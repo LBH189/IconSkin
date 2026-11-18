@@ -63,6 +63,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pv_timer.setSingleShot(True)
         self._pv_timer.timeout.connect(self._preview_now)
         self._src_cache = {}        # 目标 key -> (原图, 说明)，避免每拖一格都去读 exe
+        self._tile_cache = {}       # (key, 图标值) -> 格子上的小图，避免重复解码
         self._pv_key = None         # 上一次画出来的图标值，用来判断系统里有没有变
         self._lib_autofill_done = False   # 本次运行是否已按本机程序补过图标包
         self._lnk_cache = {}        # 快捷方式文件 -> (改动时间, IconLocation)
@@ -389,6 +390,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._end_busy()
         self.targets = targets or []
         self._src_cache.clear()     # 重新扫描后程序路径可能变了
+        self._tile_cache.clear()
         # 桌面快捷方式有的写在公共桌面上，普通权限改不动，先探一下
         for t in self.targets:
             if t.kind == 'desktop':
@@ -584,11 +586,35 @@ class MainWindow(QtWidgets.QMainWindow):
         p.end()
         return QtGui.QIcon(pm)
 
-    def _tile_icon(self, t, icons, pack_name, color=None):
-        """格子上的图：包里这张 ico → 程序自己的图标 → 空白"""
-        ico = self._pick_icon_file(t, icons, pack_name)
+    def _live_tile_pixmap(self, t):
+        """这一格现在在系统里真正显示的那张图（读不到给空图）"""
+        try:
+            live = self._live_icon_string(t) or ''
+        except Exception:       # noqa: BLE001
+            return QtGui.QPixmap()
+        if not live:
+            return QtGui.QPixmap()
+        key = (t.key, live)
+        hit = self._tile_cache.get(key)
+        if hit is not None:
+            return hit
+        img, _note = self._load_icon_string(live, t)
         pm = QtGui.QPixmap()
-        if ico and os.path.exists(ico):
+        if img is not None:
+            pic = img.convert('RGBA').resize((42, 42), Image.LANCZOS)
+            data = pic.tobytes('raw', 'RGBA')
+            qimg = QtGui.QImage(data, 42, 42, 42 * 4,
+                                QtGui.QImage.Format.Format_RGBA8888).copy()
+            pm = QtGui.QPixmap.fromImage(qimg)
+        if not pm.isNull():
+            self._tile_cache[key] = pm
+        return pm
+
+    def _tile_icon(self, t, icons, pack_name, color=None):
+        """格子上的图：先按系统里现在用的那张画，没有再用包里这张，最后才用空白板"""
+        ico = self._pick_icon_file(t, icons, pack_name)
+        pm = self._live_tile_pixmap(t)
+        if pm.isNull() and ico and os.path.exists(ico):
             pm = QtGui.QIcon(ico).pixmap(QtCore.QSize(40, 40))
         if pm.isNull():
             src = T.icon_source(t.path) if t.path else ''
@@ -613,10 +639,12 @@ class MainWindow(QtWidgets.QMainWindow):
             color = '#6b7288' if not ico else '#8ba0c8'
         return self._badge(pm, color)
 
-    def _tile_tip(self, t, kind_text, status, reason):
-        return ('%s\n来源：%s\n图标名：%s\n状态：%s\n\n%s'
+    def _tile_tip(self, t, kind_text, status, reason, live=''):
+        path, _idx = self._split_icon(live)
+        cur = '现在在用的：%s\n' % os.path.basename(path) if path else ''
+        return ('%s\n来源：%s\n图标名：%s\n%s状态：%s\n\n%s'
                 % (t.label, kind_text or self._kind_text(t, self._members(t)),
-                   t.icon_name, status, reason))
+                   t.icon_name, cur, status, reason))
 
     def _refresh_statuses(self, pack_name):
         icons = packs.pack_icons(pack_name) if pack_name else {}
@@ -629,9 +657,13 @@ class MainWindow(QtWidgets.QMainWindow):
             text, color = self._status_of(t, ico)
             item.setData(QtCore.Qt.ItemDataRole.UserRole + 2, text)
             item.setIcon(self._tile_icon(t, icons, pack_name, color))
+            try:
+                live = self._live_icon_string(t) or ''
+            except Exception:       # noqa: BLE001
+                live = ''
             item.setToolTip(self._tile_tip(
                 t, item.data(QtCore.Qt.ItemDataRole.UserRole + 1), text,
-                self._status_reason(t, ico, pack_name, icons)))
+                self._status_reason(t, ico, pack_name, icons), live))
         # 刚应用/重新扫描完，系统里的图标值可能变了，顺手把预览也刷一遍
         if self.grid.count() and self.selected_targets():
             self.on_preview()
