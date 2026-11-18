@@ -116,7 +116,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_revert.setObjectName('ghost')
         self.btn_revert.clicked.connect(self.on_revert)
         head.addWidget(self.btn_revert)
-        self.btn_apply = QtWidgets.QPushButton('应用到停靠栏 + 桌面')
+        self.btn_apply = QtWidgets.QPushButton('一键修改')
         self.btn_apply.setObjectName('primary')
         self.btn_apply.setMinimumHeight(38)
         self.btn_apply.clicked.connect(self.on_apply)
@@ -279,7 +279,7 @@ class MainWindow(QtWidgets.QMainWindow):
         act_show = menu.addAction('显示主界面')
         act_show.triggered.connect(self._show_from_tray)
         menu.addSeparator()
-        act_apply = menu.addAction('应用到停靠栏 + 桌面')
+        act_apply = menu.addAction('一键修改（停靠栏 + 桌面）')
         act_apply.triggered.connect(lambda: self._tray_then(self.on_apply))
         act_cursor = menu.addAction('换鼠标皮肤 …')
         act_cursor.triggered.connect(lambda: self._tray_then(self.open_cursors))
@@ -408,16 +408,31 @@ class MainWindow(QtWidgets.QMainWindow):
         self.link_groups = T.link_groups(self.targets)
         self.table.setRowCount(0)
         paired_groups = {k for k, v in self.link_groups.items() if len(v) > 1}
-        for t in self.targets:
+        # 同一程序在停靠栏和桌面各有一个入口时，列表里只占一行（否则 QQ、微信会各出现两次），
+        # 应用时仍然两个入口一起写，见 _members
+        rows = self._rows_for_display()
+        # 停靠栏的「回收站」和桌面的「回收站系统图标」是两回事，同名就补个位置后缀
+        counts = {}
+        for t, _p in rows:
+            counts[t.label] = counts.get(t.label, 0) + 1
+        for t, partners in rows:
+            label = t.label
+            if counts.get(label, 0) > 1:
+                if t.extra.get('system'):
+                    label = '%s（停靠栏）' % label
+                elif t.kind == 'system':
+                    label = '%s（桌面）' % label
             r = self.table.rowCount()
             self.table.insertRow(r)
-            name = QtWidgets.QTableWidgetItem(t.label)
+            name = QtWidgets.QTableWidgetItem(label)
             name.setData(QtCore.Qt.ItemDataRole.UserRole, t.key)
             self.table.setItem(r, 0, name)
             if t.kind == 'system':
                 kind_text = '系统图标'
-            elif T.exe_key(t) in paired_groups:
-                kind_text = '停靠栏+桌面'
+            elif len(partners) > 1:
+                kinds = {p.kind for p in partners}
+                kind_text = ('停靠栏+桌面' if kinds == {'dock', 'desktop'}
+                             else ('停靠栏' if 'dock' in kinds else '桌面'))
             else:
                 kind_text = '停靠栏' if t.kind == 'dock' else '桌面'
             if t.extra.get('system'):
@@ -595,10 +610,10 @@ class MainWindow(QtWidgets.QMainWindow):
                         '想换成包里的：包里把这五项都放齐，就会整体改用包里的' % os.path.basename(ico))
             else:
                 base = ('包里没有这张，用程序自带的系统图标顶上\n文件：%s\n'
-                        '点「应用到停靠栏 + 桌面」才会写进系统' % os.path.basename(ico))
+                        '点「一键修改」才会写进系统' % os.path.basename(ico))
         elif ico:
             base = ('图标已经在包里，还没写进系统\n包内文件：%s\n'
-                    '点「应用到停靠栏 + 桌面」才会真正生效' % os.path.basename(ico))
+                    '点「一键修改」才会真正生效' % os.path.basename(ico))
         elif not pack_name:
             base = '还没有选中图标包：先在左上角「图标包」里挑一套'
         elif not icons:
@@ -611,6 +626,32 @@ class MainWindow(QtWidgets.QMainWindow):
             base += ('\n注意：这条快捷方式在公共桌面，普通权限改不动，'
                      '应用失败时可以点提示里的「以管理员身份重启」')
         return base
+
+    def _rows_for_display(self):
+        """(代表项, 同程序的全部入口)。系统项各占一行，程序类按 exe 归组"""
+        out, used = [], set()
+        groups = self.link_groups or T.link_groups(self.targets)
+        for t in self.targets:
+            if t.key in used:
+                continue
+            if t.kind == 'system' or t.extra.get('system'):
+                out.append((t, [t]))
+                used.add(t.key)
+                continue
+            partners = [m for m in (groups.get(T.exe_key(t)) or []) if m.kind != 'system']
+            partners = partners or [t]
+            for m in partners:
+                used.add(m.key)
+            primary = next((m for m in partners if m.kind == 'dock'), partners[0])
+            out.append((primary, partners))
+        return out
+
+    def _members(self, t):
+        """这一行背后要一起改的入口：同一程序在停靠栏 / 桌面的全部入口"""
+        if t is None or t.kind == 'system' or t.extra.get('system'):
+            return [t] if t else []
+        groups = self.link_groups or T.link_groups(self.targets)
+        return [m for m in (groups.get(T.exe_key(t)) or []) if m.kind != 'system'] or [t]
 
     def _target_at(self, row):
         item = self.table.item(row, 0)
@@ -855,14 +896,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 QtWidgets.QMessageBox.information(self, '没有可写的项', '\n'.join(msg))
                 return
 
-        box, btn_yes, btn_plain = self.build_apply_box(pack_name, scope, plan)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is None or clicked is not btn_yes and clicked is not btn_plain:
-            return
-        restart = bool(btn_plain is not None and clicked is btn_yes)
-        if clicked is btn_plain:
-            self.write_log('按你的选择：只写入，不重启 Nexus（停靠栏图标要等下次启动才刷新）')
+        # 一键修改：不再弹确认框。停靠栏真要写、而且 Nexus 正在跑，就顺带重启它刷新图标
+        restart = bool(plan['dock']) and T.nexus_alive()
+        self.write_log('一键修改：%s；停靠栏 %d 项、快捷方式 %d 个、系统图标 %d 项'
+                       % (scope, len(plan['dock']), len(plan['lnk']), len(plan.get('sys') or [])))
 
         def work(log=None):
             # 整包应用 = 这套包说了算：以前单项插过的图挪到 custom\旧图标，不再拦住
@@ -890,50 +927,12 @@ class MainWindow(QtWidgets.QMainWindow):
                         self, '公共桌面这几项没改成',
                         '有 %d 个桌面快捷方式写在公共桌面上（C:\\Users\\Public\\Desktop），\n'
                         '必须用管理员权限才写得进去，这次提权没通过。\n\n'
-                        '再点一次「应用」，在弹出的 UAC 框里点「是」就行；\n'
+                        '再点一次「一键修改」，在弹出的 UAC 框里点「是」就行；\n'
                         '或者右键本程序「以管理员身份运行」后再应用。'
                         % res['lnk_denied'])
             self._refresh_statuses(pack_name)
 
         self._start(work, done)
-
-    def build_apply_box(self, pack_name, scope, plan):
-        """应用前的确认框：列出会改哪些、哪些跳过，并让用户选要不要重启 Nexus"""
-        box = QtWidgets.QMessageBox(self)
-        box.setWindowTitle('应用图标')
-        box.setIcon(QtWidgets.QMessageBox.Icon.Question)
-        box.setText('把「%s」应用到%s？' % (pack_name, scope))
-        lines = ['停靠栏 %d 项、桌面快捷方式 %d 个、系统图标 %d 项，共 %d 项'
-                 % (len(plan['dock']), len(plan['lnk']), len(plan.get('sys') or []),
-                    plan['total'])]
-        skip = []
-        if plan['blocked']:
-            lines.append('其中 %d 个在公共桌面，应用时会弹一次 UAC 用管理员权限写' % len(plan['blocked']))
-        if plan['missing']:
-            skip.append('包里没有图标 %d 项' % len(plan['missing']))
-        if skip:
-            lines.append('跳过：' + '；'.join(skip))
-        lines.append('会先把原图标备份到 backups\\，随时能还原。点「显示详情」看逐项清单。')
-        box.setInformativeText('\n'.join(lines))
-        detail = ['【停靠栏】'] + (plan['dock'] or ['（无）'])
-        detail += ['', '【桌面快捷方式】'] + (plan['lnk'] or ['（无）'])
-        if plan.get('sys'):
-            detail += ['', '【系统图标】'] + plan['sys']
-        if plan['blocked']:
-            detail += ['', '【公共桌面 · 会弹 UAC 提权写入】'] + plan['blocked']
-        if plan['missing']:
-            detail += ['', '【跳过 · 包里没有同名图标】'] + plan['missing']
-        box.setDetailedText('\n'.join(detail))
-        if plan['dock']:
-            btn_yes = box.addButton('应用并重启 Nexus',
-                                    QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-            btn_plain = box.addButton('只写入，先不重启',
-                                      QtWidgets.QMessageBox.ButtonRole.ActionRole)
-        else:
-            btn_yes = box.addButton('应用', QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-            btn_plain = None
-        box.addButton('取消', QtWidgets.QMessageBox.ButtonRole.RejectRole)
-        return box, btn_yes, btn_plain
 
     def on_revert(self):
         ok = QtWidgets.QMessageBox.question(
@@ -1088,13 +1087,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self._apply_image_to(t, paths[0])
 
     def _restore_original(self, t):
+        members = self._members(t)
+
         def work(log=None):
-            if t.kind == 'dock':
+            has_dock = any(m.kind == 'dock' for m in members)
+            if has_dock:
                 log('正在关闭 Nexus 以便改回原图标 …')
                 T.run_ps('Stop-Process -Name Nexus -Force -ErrorAction SilentlyContinue')
                 time.sleep(2)
-            A.revert_one(t, log=log)
-            if t.kind == 'dock':
+            for m in members:
+                A.revert_one(m, log=log)
+            if has_dock:
                 T.restart_nexus()
             T.refresh_icon_cache()
             return True

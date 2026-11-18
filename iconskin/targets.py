@@ -658,6 +658,12 @@ def write_lnk_icons_elevated(pairs, timeout=120):
 
 
 # ---------- Nexus 进程 ----------
+def nexus_alive():
+    """Nexus 现在在不在跑（决定写完要不要重启它刷图标）"""
+    out = run_ps("(Get-Process -Name Nexus -ErrorAction SilentlyContinue | Measure-Object).Count")
+    return out.strip() not in ('', '0')
+
+
 def nexus_path():
     out = run_ps("(Get-Process -Name Nexus -ErrorAction SilentlyContinue | "
                  "Select-Object -First 1).Path")
