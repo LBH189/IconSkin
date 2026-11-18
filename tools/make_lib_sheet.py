@@ -11,7 +11,7 @@ from iconskin import core, packs
 
 CELL = 120
 PICK = ['微信', '豆包', '汽水音乐', 'DeepSeek Harness', 'Microsoft Edge', 'QQ']
-ROWS = [('纯logo版', '源素材'), ('图标库·玻璃', '玻璃'), ('图标库·霓虹', '霓虹'),
+ROWS = [('纯logo版', '源素材'), ('图标库·玻璃', '玻璃'),
         ('图标库·白卡', '白卡'), ('图标库·描边', '描边')]
 
 

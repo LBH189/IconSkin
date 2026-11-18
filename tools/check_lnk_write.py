@@ -51,7 +51,7 @@ def main():
     before = read_all(lnk)
     print('改前：', before)
 
-    ico = packs.find_icon(packs.pack_icons('图标库·霓虹'), '汽水音乐')
+    ico = packs.find_icon(packs.pack_icons('图标库·玻璃'), '汽水音乐')
     if not ico:
         print('找不到测试图标，退出')
         return 1

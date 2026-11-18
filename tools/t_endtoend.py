@@ -37,7 +37,7 @@ def wait(sec, cond=None):
 ok = wait(60, lambda: (not w.jobs) and getattr(w, '_lib_autofill_done', False))
 print('扫描/补齐结束：', ok, '| 还在跑的任务：', len(w.jobs))
 
-for name in ('图标库·玻璃', '图标库·科技', '图标库·霓虹', '纯logo版'):
+for name in ('图标库·玻璃', '图标库·科技', '纯logo版'):
     icons = packs.pack_icons(name)
     print('%-10s %3d 个' % (name, len(icons)))
 

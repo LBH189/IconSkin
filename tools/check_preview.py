@@ -38,7 +38,7 @@ def main():
 
     def run():
         # ① 未生成行有没有原因提示
-        win.cb_pack.setCurrentText('图标库·霓虹')
+        win.cb_pack.setCurrentText('图标库·玻璃')
         QtWidgets.QApplication.processEvents()
         tip_rows = []
         for r in range(win.table.rowCount()):

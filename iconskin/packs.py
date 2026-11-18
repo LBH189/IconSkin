@@ -145,7 +145,7 @@ def read_meta(name):
     return {}
 
 
-STYLE_LABELS = {'glass': '玻璃底板', 'neon': '霓虹发光', 'tech': '科技底板',
+STYLE_LABELS = {'glass': '玻璃底板', 'tech': '科技底板',
                 'sticker': '白卡贴纸', 'rim': '描边卡',
                 'logo': '纯 logo 透明底', 'standard': '标准版底板'}
 

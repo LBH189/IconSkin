@@ -64,7 +64,7 @@ def main():
     out = os.path.join(OUT, '_图标库对照.png')
     grid.convert('RGB').save(out)
     print('对照图：%s' % out)
-    print('第一行＝纯logo版（源），2-4 行＝玻璃/霓虹/单色')
+    print('第一行＝纯logo版（源），2-4 行＝玻璃/科技/单色')
 
 
 if __name__ == '__main__':

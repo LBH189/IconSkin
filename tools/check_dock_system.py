@@ -68,7 +68,7 @@ def main():
 
     try:
         for t in targets:
-            want = os.path.join(packs.pack_path('图标库·霓虹'), t.icon_name + '.ico')
+            want = os.path.join(packs.pack_path('图标库·玻璃'), t.icon_name + '.ico')
             n = '1IconPath%d' % t.extra['index']
             T.write_dock_icon(t, want)
             state, got = raw_get(n)

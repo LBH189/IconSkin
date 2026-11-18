@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
 """自动生成几套图标库：不需要外部素材，拿现有的纯 logo 图标算出整包换肤结果。
 
-三套风格：
+风格：
     玻璃渐变  彩色圆角底板 + 斜向渐变 + 顶部高光，标志居中（浅底上的暗标志会自动加白描边）
-    霓虹发光  透明底，标志边缘发彩色光，手机/深色壁纸上很跳
     单色白    透明底白色剪影 + 柔影，适合壁纸颜色比较花的时候
 """
 import os
@@ -17,7 +16,6 @@ SIZE = 256
 
 STYLES = [
     ('glass', '图标库·玻璃', '彩色圆角底板 + 渐变高光'),
-    ('neon', '图标库·霓虹', '透明底 + 标志发光'),
     ('sticker', '图标库·白卡', '白色圆角贴纸 + 原色标志'),
     ('rim', '图标库·描边', '白色圆角卡 + 主色描边'),
     ('cute', '图标库·可爱', '奶油粉彩圆角卡 + 圆润描边'),
@@ -136,24 +134,6 @@ def style_glass(logo):
     layer = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
     layer.alpha_composite(big, ((SIZE - big.width) // 2, (SIZE - big.height) // 2))
     layer = _shadow(layer, (0, 4), 8, 0.28)
-    canvas.alpha_composite(layer)
-    return canvas
-
-
-def style_neon(logo):
-    color = dominant_color(logo)
-    bright = ImageEnhance.Brightness(logo).enhance(1.12)
-    big = _fit(bright, int(SIZE * 0.72))
-    layer = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
-    layer.alpha_composite(big, ((SIZE - big.width) // 2, (SIZE - big.height) // 2))
-
-    canvas = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
-    tint = Image.new('RGBA', layer.size, color + (255,))
-    tint.putalpha(layer.getchannel('A'))
-    for blur, alpha in ((14, 150), (26, 110)):
-        glow = tint.filter(ImageFilter.GaussianBlur(blur))
-        glow.putalpha(glow.getchannel('A').point(lambda v: int(v * alpha / 255)))
-        canvas.alpha_composite(glow)
     canvas.alpha_composite(layer)
     return canvas
 
@@ -381,15 +361,15 @@ def style_forest(logo):
 
 
 def style_abstract(logo, name=''):
-    """按软件特点重画的几何抽象形；没收录的图标退回霓虹风，不至于生成失败"""
+    """按软件特点重画的几何抽象形；没收录的图标退回玻璃风，不至于生成失败"""
     from . import abstracts
     try:
         return abstracts.render(name)
     except KeyError:
-        return style_neon(logo)
+        return style_glass(logo)
 
 
-BUILDERS = {'glass': style_glass, 'neon': style_neon,
+BUILDERS = {'glass': style_glass,
             'sticker': style_sticker, 'rim': style_rim,
             'cute': style_cute, 'tech': style_tech, 'forest': style_forest,
             'abstract': style_abstract}
@@ -464,8 +444,8 @@ def build_library(style, source_pack=None, log=None, overwrite=False):
 
 # ---------- 按本机程序补齐四套包 ----------
 # 出厂只带固定 24 个；客户机器上装了别的软件，就用那些软件自己的图标
-# 现算一套霓虹/玻璃/科技/纯logo，让「图标库」看着像为他这台电脑做的。
-RECIPE_PACKS = [('图标库·玻璃', 'glass'), ('图标库·科技', 'tech'), ('图标库·霓虹', 'neon')]
+# 现算一套玻璃/科技/纯logo，让「图标库」看着像为他这台电脑做的。
+RECIPE_PACKS = [('图标库·玻璃', 'glass'), ('图标库·科技', 'tech')]
 LOGO_PACK = '纯logo版'
 
 

@@ -879,7 +879,7 @@ def start_menu_links():
     """开始菜单里的程序快捷方式，返回 [{name, file, target, icon}]
 
     只给「图标库」补图标用，不进主界面目标列表。取快捷方式指向的 exe 再抽图标，
-    直接对 .lnk 取图会带一个快捷方式小箭头，做出来的霓虹图标很脏。
+    直接对 .lnk 取图会带一个快捷方式小箭头，做出来的图标很脏。
     """
     dirs = []
     appdata = os.environ.get('APPDATA')

@@ -37,7 +37,7 @@ def main():
         state['ok' if cond else 'fail'] += 1
 
     def run():
-        win.cb_pack.setCurrentText('图标库·霓虹')
+        win.cb_pack.setCurrentText('图标库·玻璃')
         QtWidgets.QApplication.processEvents()
         pack_name = win.current_pack()
 
