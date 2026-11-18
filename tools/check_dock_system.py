@@ -12,6 +12,8 @@ import winreg
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from iconskin import packs
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fixture import ensure_pack
 from iconskin import targets as T
 
 DOCK = r'Software\WinSTEP2000\NeXuS\Docks'
@@ -68,7 +70,7 @@ def main():
 
     try:
         for t in targets:
-            want = os.path.join(packs.pack_path('图标库·玻璃'), t.icon_name + '.ico')
+            want = os.path.join(packs.pack_path(ensure_pack()), t.icon_name + '.ico')
             n = '1IconPath%d' % t.extra['index']
             T.write_dock_icon(t, want)
             state, got = raw_get(n)

@@ -12,6 +12,8 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from iconskin import packs
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fixture import ensure_pack
 from iconskin import targets as T
 
 PS_READ = r'''
@@ -51,7 +53,8 @@ def main():
     before = read_all(lnk)
     print('改前：', before)
 
-    ico = packs.find_icon(packs.pack_icons('图标库·玻璃'), '汽水音乐')
+    icons = packs.pack_icons(ensure_pack())
+    ico = packs.find_icon(icons, '微信') or next(iter(icons.values()), None)
     if not ico:
         print('找不到测试图标，退出')
         return 1

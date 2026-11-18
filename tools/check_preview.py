@@ -12,6 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from iconskin import packs
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fixture import ensure_pack
 from iconskin.app import MainWindow, QSS
 
 
@@ -38,7 +40,7 @@ def main():
 
     def run():
         # ① 未生成行有没有原因提示
-        win.cb_pack.setCurrentText('图标库·玻璃')
+        win.reload_packs(ensure_pack())
         QtWidgets.QApplication.processEvents()
         tip_rows = []
         for r in range(win.table.rowCount()):

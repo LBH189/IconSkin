@@ -442,10 +442,10 @@ def build_library(style, source_pack=None, log=None, overwrite=False):
     return pack_name, ok
 
 
-# ---------- 按本机程序补齐四套包 ----------
+# ---------- 按本机程序补齐图标包（程序不带现成包，这里默认不补）----------
 # 出厂只带固定 24 个；客户机器上装了别的软件，就用那些软件自己的图标
 # 现算一套玻璃/科技/纯logo，让「图标库」看着像为他这台电脑做的。
-RECIPE_PACKS = [('图标库·玻璃', 'glass'), ('图标库·科技', 'tech')]
+RECIPE_PACKS = []
 LOGO_PACK = '纯logo版'
 
 
@@ -461,13 +461,13 @@ def _fit_square(img):
 
 
 def build_from_logos(logos, log=None):
-    """按本机程序补齐四套包：{图标名: PIL.Image}，已有的同名图标一律不动
+    """按本机程序补齐图标包：{图标名: PIL.Image}，已有的同名图标一律不动
 
     返回 {包名: 新增个数}，只包含真补了东西的那几套。
     """
     log = log or (lambda msg: None)
     added = {}
-    for pack_name, style in RECIPE_PACKS + [(LOGO_PACK, None)]:
+    for pack_name, style in RECIPE_PACKS:
         dest = packs.pack_path(pack_name)
         if not os.path.isdir(dest):
             packs.create_pack(pack_name, style or 'logo')

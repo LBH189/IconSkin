@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把四套图标库排成一张对照图（每行一套，每列一个软件）。"""
+"""把 packs 里现有的图标库排成一张对照图（每行一套，每列一个软件）。"""
 import os
 import sys
 
@@ -11,8 +11,7 @@ from iconskin import core, packs
 
 CELL = 120
 PICK = ['微信', '豆包', '汽水音乐', 'DeepSeek Harness', 'Microsoft Edge', 'QQ']
-ROWS = [('纯logo版', '源素材'), ('图标库·玻璃', '玻璃'),
-        ('图标库·白卡', '白卡'), ('图标库·描边', '描边')]
+ROWS = [(p['name'], p['name']) for p in packs.list_packs()] or [('（还没有图标包）', '空')]
 
 
 def main():

@@ -37,7 +37,7 @@ def main():
     for code, n in sorted(kinds.items()):
         print('  %-16s %d' % (code, n))
 
-    section('3. 生成三套图标库')
+    section('3. 生成图标库')
     names = []
     for style, label, _desc in libs.STYLES:
         pack_name, count = libs.build_library(style, log=lambda m: print('   ', m))
@@ -64,7 +64,7 @@ def main():
     out = os.path.join(OUT, '_图标库对照.png')
     grid.convert('RGB').save(out)
     print('对照图：%s' % out)
-    print('第一行＝纯logo版（源），2-4 行＝玻璃/科技/单色')
+    print('每行＝一套图标库')
 
 
 if __name__ == '__main__':

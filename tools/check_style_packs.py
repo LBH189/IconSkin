@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""校验自带的四套图标包：包完整、图标齐全、真的能写进快捷方式。
+"""校验 packs 目录里现有的图标包：包完整、图标齐全、真的能写进快捷方式。
 
     python tools/check_style_packs.py
 
@@ -16,7 +16,7 @@ from PIL import Image                                # noqa: E402
 
 from iconskin import packs, targets as T              # noqa: E402
 
-PACKS = ('图标库·玻璃', '图标库·科技', '纯logo版')
+PACKS = tuple(p['name'] for p in packs.list_packs())
 OK, FAIL = [], []
 
 
@@ -39,7 +39,7 @@ def main():
         if not os.path.isdir(path):
             continue
         icons = packs.pack_icons(pack)
-        check('%s 图标数量' % pack, len(icons) >= 24, '%d 个' % len(icons))
+        check('%s 图标数量' % pack, len(icons) >= 1, '%d 个' % len(icons))
         ico = icons.get('微信') or (sorted(icons.values())[0] if icons else None)
         problems = []
         if not ico or not os.path.isfile(ico):

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""整条链路跑一遍：扫描 → 按本机程序补齐四套包 → 数图标，全程在临时数据目录里
+"""整条链路跑一遍：扫描 → 数图标，全程在临时数据目录里
 
 不动真机数据（ICONSKIN_HOME 指到 %TEMP%\\iconhome_dbg），不写快捷方式、不动注册表。
 """
@@ -37,7 +37,7 @@ def wait(sec, cond=None):
 ok = wait(60, lambda: (not w.jobs) and getattr(w, '_lib_autofill_done', False))
 print('扫描/补齐结束：', ok, '| 还在跑的任务：', len(w.jobs))
 
-for name in ('图标库·玻璃', '图标库·科技', '纯logo版'):
+for name in [p['name'] for p in packs.list_packs()]:
     icons = packs.pack_icons(name)
     print('%-10s %3d 个' % (name, len(icons)))
 

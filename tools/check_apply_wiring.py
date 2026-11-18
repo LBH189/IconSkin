@@ -12,6 +12,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from iconskin import apply as A
 from iconskin import packs
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fixture import ensure_pack
 from iconskin import targets as T
 from iconskin.app import MainWindow, QSS
 from main import _install_zh
@@ -44,7 +46,7 @@ def main():
 
     def run():
         A.apply_pack = fake_apply
-        win.cb_pack.setCurrentText('图标库·玻璃')
+        win.reload_packs(ensure_pack())
         QtWidgets.QApplication.processEvents()
 
         def click_and_wait():

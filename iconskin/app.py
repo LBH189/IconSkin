@@ -470,6 +470,9 @@ class MainWindow(QtWidgets.QMainWindow):
     def _autofill_library(self, manual=False):
         if self._lib_autofill_done and not manual:
             return
+        if not packs.list_packs():
+            # 程序不带现成图标包，这套「按本机程序补齐」也就不跑了
+            return
         self._lib_autofill_done = True
         logos = self._library_logos()
         if not logos:
@@ -488,7 +491,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                % ('、'.join('%s +%d' % (k, v) for k, v in added.items()), total))
                 self.reload_packs(self.current_pack())
             elif manual:
-                self.write_log('四套包里已经有本机这些程序的图标了，没有新增')
+                self.write_log('包里已经有本机这些程序的图标了，没有新增')
 
         self._start(work, done)
 
@@ -507,6 +510,10 @@ class MainWindow(QtWidgets.QMainWindow):
             if saved in names:
                 self.cb_pack.setCurrentText(saved)
         self.cb_pack.blockSignals(False)
+        if names:
+            self.cb_pack.setPlaceholderText('')
+        else:
+            self.cb_pack.setPlaceholderText('还没有图标包')
         self._on_pack_changed(self.cb_pack.currentText())
 
     def current_pack(self):
@@ -522,6 +529,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._refresh_statuses(name)
                 return
         self.lbl_pack.setText('')
+        # 没有包也要把格子里的图画出来（画的是系统里现在那张）
+        self._refresh_statuses('')
 
     def _log_data_dir(self):
         """数据放哪了：程序目录写不进去时明确告诉用户（不然用户找不到 packs / backups）"""
@@ -623,8 +632,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if pm.isNull() and t.path and os.path.exists(t.path):
             nm, _e = core.shell_icon_image(t.path)
             if nm is not None:
-                pm = QtGui.QPixmap.fromImage(
-                    nm.convert('RGBA').resize((40, 40), Image.LANCZOS))
+                pic = nm.convert('RGBA').resize((40, 40), Image.LANCZOS)
+                data = pic.tobytes('raw', 'RGBA')
+                qimg = QtGui.QImage(data, 40, 40, 40 * 4,
+                                    QtGui.QImage.Format.Format_RGBA8888).copy()
+                pm = QtGui.QPixmap.fromImage(qimg)
         if pm.isNull():
             # 包里没有、程序也拿不到图标：画个空板，别让这一格看着像没加载完
             pm = QtGui.QPixmap(42, 42)
@@ -697,7 +709,7 @@ class MainWindow(QtWidgets.QMainWindow):
             base = ('图标已经在包里，还没写进系统\n包内文件：%s\n'
                     '点「一键修改」才会真正生效' % os.path.basename(ico))
         elif not pack_name:
-            base = '还没有选中图标包：先在左上角「图标包」里挑一套'
+            base = '现在还没有图标包：把图拖进右栏虚线框，换好第一项会自动建一套「我的图标」'
         elif not icons:
             base = ('「%s」还是空包\n把 png / jpg / ico 拖进右栏的虚线框，现做一张'
                     % pack_name)
@@ -951,6 +963,10 @@ class MainWindow(QtWidgets.QMainWindow):
     def on_apply(self):
         pack_name = self.current_pack()
         if not pack_name:
+            QtWidgets.QMessageBox.information(
+                self, '还没有图标包',
+                '这套程序不带现成图标包。\n先把图拖到某一格右边的虚线框（或右键那一格「选本机图片或 ico…」），'
+                '换好第一项后会自动建一套「我的图标」，再点「一键修改」就按包里现有的图标整体套用。')
             return
         sel = self.selected_targets()
         only = None
@@ -1124,8 +1140,10 @@ class MainWindow(QtWidgets.QMainWindow):
     def _apply_image_to(self, t, path):
         pack_name = self.current_pack()
         if not pack_name:
-            QtWidgets.QMessageBox.information(self, '提示', '先在主界面选一个图标包')
-            return
+            # 程序不带现成图标包：第一次换图时就地建一套「我的图标」
+            packs.create_pack('我的图标', 'logo')
+            pack_name = '我的图标'
+            self.reload_packs(pack_name)
         params = self.current_params()
 
         def work(log=None):
