@@ -166,12 +166,6 @@ def link_groups(targets):
     return groups
 
 
-def linked_keys(targets):
-    """同一个程序有多个入口的 key 集合"""
-    groups = link_groups(targets)
-    return {k for k, items in groups.items() if len(items) > 1}
-
-
 # ---------- Nexus 停靠栏 ----------
 def load_dock_targets():
     items = []
@@ -664,12 +658,6 @@ def write_lnk_icons_elevated(pairs, timeout=120):
 
 
 # ---------- Nexus 进程 ----------
-def nexus_running():
-    out = run_ps("$p = Get-Process -Name Nexus -ErrorAction SilentlyContinue; "
-                 "if ($p) { $p.Id } else { '' }")
-    return out.strip() != ''
-
-
 def nexus_path():
     out = run_ps("(Get-Process -Name Nexus -ErrorAction SilentlyContinue | "
                  "Select-Object -First 1).Path")

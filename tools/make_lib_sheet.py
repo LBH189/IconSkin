@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image, ImageDraw
 
-from iconskin import core, libs, packs
+from iconskin import core, packs
 
 CELL = 120
 PICK = ['微信', '豆包', '汽水音乐', 'DeepSeek Harness', 'Microsoft Edge', 'QQ']

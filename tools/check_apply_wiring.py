@@ -9,8 +9,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from iconskin import app as APP
-from iconskin import apply as A
 from iconskin import packs
 from iconskin.app import MainWindow, QSS
 from main import _install_zh

@@ -245,7 +245,7 @@ class CursorPage(QtWidgets.QWidget):
         v.setContentsMargins(14, 12, 14, 12)
         v.setSpacing(8)
         cap = QtWidgets.QLabel('预览')
-        cap.setStyleSheet('font-weight:600; font-size:14px; color:#dfe6f5;')
+        cap.setObjectName('cardTitle')
         v.addWidget(cap)
 
         self.preview = CursorPreview()

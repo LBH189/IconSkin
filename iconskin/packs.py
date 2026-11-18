@@ -332,16 +332,6 @@ def add_item_to_meta(name, item):
     write_meta(name, meta)
 
 
-def export_pack(name, zip_path):
-    d = pack_path(name)
-    with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
-        for root, _dirs, files in os.walk(d):
-            for f in files:
-                full = os.path.join(root, f)
-                z.write(full, os.path.relpath(full, os.path.dirname(d)))
-    return zip_path
-
-
 def _zip_rel(name):
     """zip 条目 → 安全的相对路径；可疑条目返回 None"""
     parts = [p for p in name.replace('\\', '/').split('/') if p]
@@ -534,13 +524,6 @@ def backup(targets):
     with open(path, 'w', encoding='utf-8') as fh:
         json.dump(data, fh, ensure_ascii=False, indent=2)
     return path
-
-
-def latest_backup():
-    d = backups_dir()
-    files = sorted((os.path.join(d, f) for f in os.listdir(d) if f.endswith('.json')),
-                   key=os.path.getmtime, reverse=True)
-    return files[0] if files else ''
 
 
 def restore(backup_file, targets, dock_writer, lnk_writer):

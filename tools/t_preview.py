@@ -2,7 +2,6 @@
 """看一眼鼠标皮肤页的预览：静态 .cur 和动图 .ani 各来一张"""
 import os
 import sys
-import time
 
 base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, base)

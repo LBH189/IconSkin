@@ -2,7 +2,6 @@
 """白图标修复链路自检：造一个图标指向丢失的快捷方式，诊断 → 修复 → 复查。"""
 import json
 import os
-import subprocess
 import sys
 import tempfile
 
