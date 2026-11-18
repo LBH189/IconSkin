@@ -20,7 +20,7 @@ from . import targets as T
 from .jobs import Job
 from .cursorpage import CursorPage
 from .theme import QSS
-from .widgets import TargetTable, UploadBox
+from .widgets import TargetGrid, UploadBox
 from .uifx import ButtonGlow, use_hand_cursor
 
 
@@ -166,29 +166,13 @@ class MainWindow(QtWidgets.QMainWindow):
         split = QtWidgets.QHBoxLayout()
         root.addLayout(split, 1)
 
-        # 左：目标列表
-        self.table = TargetTable(0, 4)
-        self.table.setHorizontalHeaderLabels(['名称', '来源', '图标名', '状态'])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setShowGrid(False)
-        self.table.verticalHeader().setDefaultSectionSize(24)
-        hh = self.table.horizontalHeader()
-        hh.setDefaultAlignment(QtCore.Qt.AlignmentFlag.AlignLeft
-                               | QtCore.Qt.AlignmentFlag.AlignVCenter)
-        hh.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
-        for i in (1, 2, 3):
-            hh.setSectionResizeMode(i, QtWidgets.QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(1, 96)
-        self.table.setColumnWidth(2, 148)
-        self.table.setColumnWidth(3, 74)
-        self.table.itemSelectionChanged.connect(self._on_select)
-        self.table.files_dropped.connect(self.on_drop_files)
-        self.table.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
-        self.table.customContextMenuRequested.connect(self._table_menu)
-        split.addWidget(self.table, 1)
+        # 左：图标墙（一格一个程序，点一格右边就出它的预览和上传入口）
+        self.grid = TargetGrid()
+        self.grid.itemSelectionChanged.connect(self._on_select)
+        self.grid.files_dropped.connect(self.on_drop_files)
+        self.grid.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
+        self.grid.customContextMenuRequested.connect(self._grid_menu)
+        split.addWidget(self.grid, 1)
 
         # 右：预览卡片（上面可滚动，操作按钮固定在下方）
         right_pane = QtWidgets.QWidget()
@@ -214,7 +198,7 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addWidget(self._with_caption('原图标', self.lbl_before), 0,
                     QtCore.Qt.AlignmentFlag.AlignHCenter)
 
-        self.lbl_note = QtWidgets.QLabel('选中左侧项目查看效果')
+        self.lbl_note = QtWidgets.QLabel('点一个图标，这里出预览')
         self.lbl_note.setObjectName('muted')
         self.lbl_note.setWordWrap(True)
         self.lbl_note.setMinimumHeight(22)
@@ -412,9 +396,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 t.writable = T.lnk_writable(f) if f else True
         # 停靠栏项 ↔ 桌面快捷方式：按真实程序路径自动对接
         self.link_groups = T.link_groups(self.targets)
-        self.table.setRowCount(0)
+        self.grid.blockSignals(True)
+        self.grid.clear()
         paired_groups = {k for k, v in self.link_groups.items() if len(v) > 1}
-        # 同一程序在停靠栏和桌面各有一个入口时，列表里只占一行（否则 QQ、微信会各出现两次），
+        # 同一程序在停靠栏和桌面各有一个入口时，图标墙里只占一格（否则 QQ、微信会各出现两次），
         # 应用时仍然两个入口一起写，见 _members
         rows = self._rows_for_display()
         # 停靠栏的「回收站」和桌面的「回收站系统图标」是两回事，同名就补个位置后缀
@@ -428,28 +413,9 @@ class MainWindow(QtWidgets.QMainWindow):
                     label = '%s（停靠栏）' % label
                 elif t.kind == 'system':
                     label = '%s（桌面）' % label
-            r = self.table.rowCount()
-            self.table.insertRow(r)
-            name = QtWidgets.QTableWidgetItem(label)
-            name.setData(QtCore.Qt.ItemDataRole.UserRole, t.key)
-            self.table.setItem(r, 0, name)
-            if t.kind == 'system':
-                kind_text = '系统图标'
-            elif len(partners) > 1:
-                kinds = {p.kind for p in partners}
-                kind_text = ('停靠栏+桌面' if kinds == {'dock', 'desktop'}
-                             else ('停靠栏' if 'dock' in kinds else '桌面'))
-            else:
-                kind_text = '停靠栏' if t.kind == 'dock' else '桌面'
-            if t.extra.get('system'):
-                kind_text = '系统项'
-            kind = QtWidgets.QTableWidgetItem(kind_text)
-            kind.setForeground(QtGui.QBrush(QtGui.QColor('#8b93a6')))
-            self.table.setItem(r, 1, kind)
-            ic = QtWidgets.QTableWidgetItem(t.icon_name)
-            ic.setForeground(QtGui.QBrush(QtGui.QColor('#a9b2c6')))
-            self.table.setItem(r, 2, ic)
-            self.table.setItem(r, 3, QtWidgets.QTableWidgetItem(t.status))
+            item = self.grid.add_target(self._short_label(label), t.key)
+            item.setData(QtCore.Qt.ItemDataRole.UserRole + 1, self._kind_text(t, partners))
+        self.grid.blockSignals(False)
         self.write_log('扫描完成：%d 个目标' % len(self.targets))
         self._log_data_dir()
         if paired_groups:
@@ -565,31 +531,109 @@ class MainWindow(QtWidgets.QMainWindow):
         if os.path.normcase(root) != os.path.normcase(prog):
             self.write_log('程序目录不可写，图标包和备份放在 %s' % root)
 
+    def _kind_text(self, t, partners):
+        """这一项从哪来：停靠栏 / 桌面 / 系统图标"""
+        if t.kind == 'system':
+            kind_text = '系统图标'
+        elif len(partners) > 1:
+            kinds = {p.kind for p in partners}
+            kind_text = ('停靠栏+桌面' if kinds == {'dock', 'desktop'}
+                         else ('停靠栏' if 'dock' in kinds else '桌面'))
+        else:
+            kind_text = '停靠栏' if t.kind == 'dock' else '桌面'
+        if t.extra.get('system'):
+            kind_text = '系统项'
+        return kind_text
+
+    def _status_of(self, t, ico):
+        """(状态文字, 颜色)"""
+        if ico and self._in_system(t, ico):
+            return '已写入', '#5ad19a'
+        if ico:
+            return '已生成', '#8ba0c8'
+        return '未生成', '#6b7288'
+
+    def _short_label(self, label):
+        """格子下面那行字：去掉「- 快捷方式 / .exe」，太长的截一下，完整名字放 tooltip"""
+        s = label
+        for tail in (' - 快捷方式', '- 快捷方式', ' 快捷方式', '.exe', '.lnk'):
+            if s.lower().endswith(tail.lower()):
+                s = s[:len(s) - len(tail)]
+        s = s.strip()
+        if len(s) > 18:
+            s = s[:17] + '…'
+        return s or label
+
+    def _pick_icon_file(self, t, icons, pack_name):
+        """这一项在包里对应的 ico 文件（没有就空）"""
+        return (packs.custom_icon(t)
+                or (T.system_icon_path(t, icons, pack_name) if t.kind == 'system'
+                    else (packs.find_icon(icons, t.icon_name) if icons else None)))
+
+    def _badge(self, pixmap, color):
+        """图标右下角点个小圆点：绿＝系统里已经生效，蓝灰＝只在包里，暗＝还没有"""
+        if pixmap.isNull():
+            return QtGui.QIcon()
+        pm = pixmap.copy()
+        d = max(8, pm.width() // 4)
+        p = QtGui.QPainter(pm)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+        p.setPen(QtGui.QPen(QtGui.QColor('#151a23'), 2))
+        p.setBrush(QtGui.QBrush(QtGui.QColor(color)))
+        p.drawEllipse(pm.width() - d - 1, pm.height() - d - 1, d, d)
+        p.end()
+        return QtGui.QIcon(pm)
+
+    def _tile_icon(self, t, icons, pack_name, color=None):
+        """格子上的图：包里这张 ico → 程序自己的图标 → 空白"""
+        ico = self._pick_icon_file(t, icons, pack_name)
+        pm = QtGui.QPixmap()
+        if ico and os.path.exists(ico):
+            pm = QtGui.QIcon(ico).pixmap(QtCore.QSize(40, 40))
+        if pm.isNull():
+            src = T.icon_source(t.path) if t.path else ''
+            if src and os.path.exists(src):
+                pm = QtGui.QIcon(src).pixmap(QtCore.QSize(40, 40))
+        if pm.isNull() and t.path and os.path.exists(t.path):
+            nm, _e = core.shell_icon_image(t.path)
+            if nm is not None:
+                pm = QtGui.QPixmap.fromImage(
+                    nm.convert('RGBA').resize((40, 40), Image.LANCZOS))
+        if pm.isNull():
+            # 包里没有、程序也拿不到图标：画个空板，别让这一格看着像没加载完
+            pm = QtGui.QPixmap(42, 42)
+            pm.fill(QtCore.Qt.GlobalColor.transparent)
+            p = QtGui.QPainter(pm)
+            p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+            p.setPen(QtCore.Qt.PenStyle.NoPen)
+            p.setBrush(QtGui.QBrush(QtGui.QColor('#262f3e')))
+            p.drawRoundedRect(1, 1, 40, 40, 9, 9)
+            p.end()
+        if color is None:
+            color = '#6b7288' if not ico else '#8ba0c8'
+        return self._badge(pm, color)
+
+    def _tile_tip(self, t, kind_text, status, reason):
+        return ('%s\n来源：%s\n图标名：%s\n状态：%s\n\n%s'
+                % (t.label, kind_text or self._kind_text(t, self._members(t)),
+                   t.icon_name, status, reason))
+
     def _refresh_statuses(self, pack_name):
         icons = packs.pack_icons(pack_name) if pack_name else {}
-        for r in range(self.table.rowCount()):
-            t = self._target_at(r)
+        for i in range(self.grid.count()):
+            item = self.grid.item(i)
+            t = self._target_of_item(item)
             if not t:
                 continue
-            ico = (packs.custom_icon(t)
-                   or (T.system_icon_path(t, icons, pack_name) if t.kind == 'system' else (
-                       packs.find_icon(icons, t.icon_name) if icons else None)))
-            item = self.table.item(r, 3)
-            if ico and self._in_system(t, ico):
-                text, color = '已写入', '#5ad19a'
-            elif ico:
-                text, color = '已生成', '#9aa3b8'
-            else:
-                text, color = '未生成', '#6b7288'
-            item.setText(text)
-            item.setForeground(QtGui.QBrush(QtGui.QColor(color)))
-            item.setToolTip(self._status_reason(t, ico, pack_name, icons))
-            name_item = self.table.item(r, 2)
-            if name_item is not None:
-                name_item.setToolTip('图标名「%s」＝包里的文件名，应用时靠它匹配'
-                                     % t.icon_name)
+            ico = self._pick_icon_file(t, icons, pack_name)
+            text, color = self._status_of(t, ico)
+            item.setData(QtCore.Qt.ItemDataRole.UserRole + 2, text)
+            item.setIcon(self._tile_icon(t, icons, pack_name, color))
+            item.setToolTip(self._tile_tip(
+                t, item.data(QtCore.Qt.ItemDataRole.UserRole + 1), text,
+                self._status_reason(t, ico, pack_name, icons)))
         # 刚应用/重新扫描完，系统里的图标值可能变了，顺手把预览也刷一遍
-        if self.table.rowCount() and self.selected_targets():
+        if self.grid.count() and self.selected_targets():
             self.on_preview()
 
     def _in_system(self, t, ico):
@@ -626,7 +670,7 @@ class MainWindow(QtWidgets.QMainWindow):
             base = ('「%s」还是空包\n把 png / jpg / ico 拖进右栏的虚线框，现做一张'
                     % pack_name)
         else:
-            base = ('「%s」里没有名为「%s」的图标\n把图拖进右栏的虚线框，或右键这一行「选本机图片或 ico…」'
+            base = ('「%s」里没有名为「%s」的图标\n把图拖进右栏的虚线框，或右键这一格「选本机图片或 ico…」'
                     % (pack_name, t.icon_name))
         if getattr(t, 'writable', True) is False:
             base += ('\n注意：这条快捷方式在公共桌面，普通权限改不动，'
@@ -659,23 +703,22 @@ class MainWindow(QtWidgets.QMainWindow):
         groups = self.link_groups or T.link_groups(self.targets)
         return [m for m in (groups.get(T.exe_key(t)) or []) if m.kind != 'system'] or [t]
 
-    def _target_at(self, row):
-        item = self.table.item(row, 0)
-        if not item:
+    def _target_of_key(self, key):
+        if not key:
             return None
-        key = item.data(QtCore.Qt.ItemDataRole.UserRole)
         return next((t for t in self.targets if t.key == key), None)
 
+    def _target_of_item(self, item):
+        return self._target_of_key(item.data(QtCore.Qt.ItemDataRole.UserRole)) if item else None
+
     def selected_targets(self):
-        rows = {i.row() for i in self.table.selectionModel().selectedRows()}
-        return [self._target_at(r) for r in sorted(rows) if self._target_at(r)]
+        return [t for t in (self._target_of_item(i) for i in self.grid.selectedItems()) if t]
 
     def _apply_filter(self, text):
         text = text.strip().lower()
-        for r in range(self.table.rowCount()):
-            item = self.table.item(r, 0)
-            hidden = bool(text) and text not in item.text().lower()
-            self.table.setRowHidden(r, hidden)
+        for i in range(self.grid.count()):
+            item = self.grid.item(i)
+            item.setHidden(bool(text) and text not in item.text().lower())
 
     # ---------- 参数与预览 ----------
     def current_params(self):
@@ -703,7 +746,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _preview_now(self):
         sel = self.selected_targets()
         if not sel:
-            self.lbl_note.setText('先在左侧选中一项')
+            self.lbl_note.setText('先在左边点一个图标')
             self._pv_key = None
             self._set_preview(Image.new('RGBA', (256, 256), (0, 0, 0, 0)))
             return
@@ -995,7 +1038,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def on_drop_icon(self, paths):
         sel = self.selected_targets()
         if len(sel) != 1:
-            self.write_log('先在左侧选中要换图标的那一项，再拖图进来')
+            self.write_log('先在左边点一个图标，再拖图进来')
             return
         if len(paths) > 1:
             self.write_log('一次只换一项，多个文件里只用了 %s' % os.path.basename(paths[0]))
@@ -1004,7 +1047,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def on_pick_icon(self):
         sel = self.selected_targets()
         if len(sel) != 1:
-            QtWidgets.QMessageBox.information(self, '提示', '先在左侧选中要换图标的那一项')
+            QtWidgets.QMessageBox.information(self, '提示', '先在左边点一个图标')
             return
         t = sel[0]
         path, _f = QtWidgets.QFileDialog.getOpenFileName(
@@ -1014,10 +1057,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self._apply_image_to(t, path)
 
     # ---------- 单项更换图标（右键菜单） ----------
-    def _table_menu(self, pos):
-        t = self._target_at(self.table.rowAt(pos.y()))
+    def _grid_menu(self, pos):
+        t = self._target_of_key(self.grid.key_at(pos))
         if t is None:
             return
+        self.grid.setCurrentItem(self.grid.itemAt(pos))
         self._change_menu(t)
 
     def on_change_icon(self, key):
@@ -1084,8 +1128,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.write_log('正在把 %s 转成图标并应用 …' % os.path.basename(path))
         self._start(work, done)
 
-    def on_drop_files(self, row, paths):
-        t = self._target_at(row)
+    def on_drop_files(self, key, paths):
+        t = self._target_of_key(key)
         if t is None:
             return
         if len(paths) > 1:

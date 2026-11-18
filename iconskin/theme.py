@@ -135,6 +135,14 @@ QListWidget::item { padding:6px 9px; border-radius:6px; color:#c6d0e2; }
 QListWidget::item:hover { background:#1d2530; }
 QListWidget::item:selected { background:#243a5f; color:#ffffff; }
 
+/* 图标墙：一格一个程序，点一格右边出预览 */
+QListWidget#icongrid { background:#151a23; border:1px solid #232c3a; border-radius:10px;
+                       padding:6px; outline:none; }
+QListWidget#icongrid::item { padding:5px 2px; border-radius:8px; color:#c6d0e2;
+                             border:1px solid transparent; }
+QListWidget#icongrid::item:hover { background:#1d2530; border-color:#2b3547; color:#ffffff; }
+QListWidget#icongrid::item:selected { background:#22314c; border-color:#4d7bf0; color:#ffffff; }
+
 QFrame#tileslot { background:#1a212b; border:1px solid #262f3e; border-radius:9px; }
 QFrame#tilebtn { background:#1a212b; border:1px solid #262f3e; border-radius:9px; }
 QFrame#tilebtn:hover { background:#212a38; border-color:#5b8cff; }
