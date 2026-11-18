@@ -40,7 +40,7 @@ class CursorPreview(QtWidgets.QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setMinimumSize(300, 200)
+        self.setMinimumSize(240, 150)
         self.frames = []          # [(QPixmap, (hx,hy))]
         self.delays = []
         self.idx = 0
@@ -172,7 +172,7 @@ class CursorPage(QtWidgets.QWidget):
         head.addWidget(self.btn_default)
         self.btn_apply = QtWidgets.QPushButton('应用这套鼠标')
         self.btn_apply.setObjectName('primary')
-        self.btn_apply.setMinimumHeight(38)
+        self.btn_apply.setMinimumHeight(30)
         self.btn_apply.clicked.connect(self.on_apply)
         head.addWidget(self.btn_apply)
         self.btn_glow = ButtonGlow(self.btn_apply)
@@ -189,7 +189,7 @@ class CursorPage(QtWidgets.QWidget):
         bar.addSpacing(6)
         bar.addWidget(QtWidgets.QLabel('已存的套'))
         self.cb_sets = QtWidgets.QComboBox()
-        self.cb_sets.setMinimumWidth(180)
+        self.cb_sets.setMinimumWidth(150)
         bar.addWidget(self.cb_sets)
         self.btn_use_set = QtWidgets.QPushButton('装这一套')
         self.btn_use_set.clicked.connect(self.on_use_set)
@@ -212,7 +212,7 @@ class CursorPage(QtWidgets.QWidget):
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.verticalHeader().setDefaultSectionSize(32)
+        self.table.verticalHeader().setDefaultSectionSize(26)
         hh = self.table.horizontalHeader()
         hh.setDefaultAlignment(QtCore.Qt.AlignmentFlag.AlignLeft
                                | QtCore.Qt.AlignmentFlag.AlignVCenter)
@@ -224,10 +224,9 @@ class CursorPage(QtWidgets.QWidget):
         left.addWidget(self.table, 1)
 
         self.hint = QtWidgets.QLabel(
-            '光标文件认 .cur / .ani；png / jpg / bmp / gif / webp / ico 这类图片也能直接喂进来，'
-            '会自动缩放、转成 .cur 再用（一张图片一个位置，gif 只取第一帧；整张不透明、四边同色的图会把那层底色挖掉）。'
-            '名字里带 arrow / text / busy / link 这类词的会自动落到对应位置，认不出来的可以在这一行点「选…」单个指定，'
-            '也可以把图片直接拖到这个页面上。点表里任意一行，右边预览就放那个位置的指针。')
+            '认 .cur / .ani；png / jpg / bmp / gif / webp / ico 也能直接拖进来，自动缩放转成 .cur'
+            '（gif 取第一帧）。名字里带 arrow / text / busy / link 的会自动落到对应位置，'
+            '认不出来的点这一行的「选…」单独指定。点表里任意一行，右边就预览那个位置的指针。')
         self.hint.setObjectName('muted')
         self.hint.setWordWrap(True)
         left.addWidget(self.hint)
@@ -235,15 +234,15 @@ class CursorPage(QtWidgets.QWidget):
 
         # 右栏：预览卡
         right = QtWidgets.QWidget()
-        right.setFixedWidth(352)
+        right.setFixedWidth(288)
         rp = QtWidgets.QVBoxLayout(right)
         rp.setContentsMargins(0, 0, 0, 0)
         rp.setSpacing(8)
         card = QtWidgets.QFrame()
         card.setObjectName('card')
         v = QtWidgets.QVBoxLayout(card)
-        v.setContentsMargins(14, 12, 14, 12)
-        v.setSpacing(8)
+        v.setContentsMargins(11, 9, 11, 9)
+        v.setSpacing(6)
         cap = QtWidgets.QLabel('预览')
         cap.setObjectName('cardTitle')
         v.addWidget(cap)
@@ -254,7 +253,7 @@ class CursorPage(QtWidgets.QWidget):
         self.lbl_pv = QtWidgets.QLabel('选中一行看这一行现在用的指针')
         self.lbl_pv.setObjectName('muted')
         self.lbl_pv.setWordWrap(True)
-        self.lbl_pv.setMinimumHeight(34)
+        self.lbl_pv.setMinimumHeight(28)
         v.addWidget(self.lbl_pv)
 
         self.btns = QtWidgets.QHBoxLayout()
@@ -272,7 +271,7 @@ class CursorPage(QtWidgets.QWidget):
             setattr(self, 'btn_pv_' + key, b)
         v.addLayout(self.btns)
 
-        tip = QtWidgets.QLabel('这里只是预览。点右上「应用这套鼠标」才真正换到系统里。')
+        tip = QtWidgets.QLabel('只是预览；点右上「应用这套鼠标」才真正生效。')
         tip.setObjectName('muted')
         tip.setWordWrap(True)
         v.addWidget(tip)
@@ -351,7 +350,7 @@ class CursorPage(QtWidgets.QWidget):
             todo = self.pending.get(slot)
             btn = QtWidgets.QPushButton('选…')
             btn.setObjectName('mini')
-            btn.setFixedWidth(56)
+            btn.setFixedWidth(46)
             btn.clicked.connect(lambda _c=False, s=slot: self._pick_one(s))
             cell = QtWidgets.QWidget()
             h = QtWidgets.QHBoxLayout(cell)

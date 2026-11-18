@@ -47,8 +47,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle('图标皮肤 IconSkin v%s' % __version__)
-        self.resize(1200, 860)
-        self.setMinimumSize(1060, 720)
+        self.resize(1120, 720)
+        self.setMinimumSize(980, 620)
         icon = packs.asset_path('app.ico')
         if os.path.exists(icon):
             self.setWindowIcon(QtGui.QIcon(icon))
@@ -77,9 +77,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._quitting = False
         self.close_to_tray = self.settings.value('ui/close_to_tray', True, type=bool)
         self._tray_hint_shown = self.settings.value('ui/tray_hint_shown', False, type=bool)
+        # 换了新版本就按新的默认尺寸开窗：老版本记住的大窗口不再沿用
         geo = self.settings.value('ui/geometry')
-        if geo is not None:
+        if self.settings.value('ui/geometry_for') == __version__ and geo is not None:
             self.restoreGeometry(geo)
+        else:
+            self.resize(1120, 720)
+            self.settings.setValue('ui/geometry_for', __version__)
 
         self._build()
         self._build_tray()
@@ -91,16 +95,16 @@ class MainWindow(QtWidgets.QMainWindow):
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
         outer = QtWidgets.QVBoxLayout(central)
-        outer.setContentsMargins(12, 10, 12, 10)
-        outer.setSpacing(8)
+        outer.setContentsMargins(10, 8, 10, 8)
+        outer.setSpacing(6)
 
         self.tabs = QtWidgets.QTabWidget()
         outer.addWidget(self.tabs)
 
         page = QtWidgets.QWidget()
         root = QtWidgets.QVBoxLayout(page)
-        root.setContentsMargins(8, 6, 8, 2)
-        root.setSpacing(12)
+        root.setContentsMargins(6, 4, 6, 0)
+        root.setSpacing(8)
         self.tabs.addTab(page, '图标')
 
         head = QtWidgets.QHBoxLayout()
@@ -115,11 +119,12 @@ class MainWindow(QtWidgets.QMainWindow):
         head.addStretch(1)
         self.btn_revert = QtWidgets.QPushButton('还原原图标')
         self.btn_revert.setObjectName('ghost')
+        self.btn_revert.setMinimumHeight(30)
         self.btn_revert.clicked.connect(self.on_revert)
         head.addWidget(self.btn_revert)
         self.btn_apply = QtWidgets.QPushButton('一键修改')
         self.btn_apply.setObjectName('primary')
-        self.btn_apply.setMinimumHeight(38)
+        self.btn_apply.setMinimumHeight(30)
         self.btn_apply.clicked.connect(self.on_apply)
         self.btn_glow = ButtonGlow(self.btn_apply)
         head.addWidget(self.btn_apply)
@@ -129,7 +134,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bar = QtWidgets.QHBoxLayout()
         bar.addWidget(QtWidgets.QLabel('图标包'))
         self.cb_pack = QtWidgets.QComboBox()
-        self.cb_pack.setMinimumWidth(200)
+        self.cb_pack.setMinimumWidth(160)
         self.cb_pack.currentTextChanged.connect(self._on_pack_changed)
         bar.addWidget(self.cb_pack)
         b_scan = QtWidgets.QPushButton('重新扫描')
@@ -141,7 +146,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bar.addStretch(1)
         self.filter = QtWidgets.QLineEdit()
         self.filter.setPlaceholderText('筛选名称 …')
-        self.filter.setFixedWidth(180)
+        self.filter.setFixedWidth(150)
         self.filter.textChanged.connect(self._apply_filter)
         bar.addWidget(self.filter)
         root.addLayout(bar)
@@ -169,16 +174,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setShowGrid(False)
-        self.table.verticalHeader().setDefaultSectionSize(36)
+        self.table.verticalHeader().setDefaultSectionSize(27)
         hh = self.table.horizontalHeader()
         hh.setDefaultAlignment(QtCore.Qt.AlignmentFlag.AlignLeft
                                | QtCore.Qt.AlignmentFlag.AlignVCenter)
         hh.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
         for i in (1, 2, 3):
             hh.setSectionResizeMode(i, QtWidgets.QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(1, 112)
-        self.table.setColumnWidth(2, 196)
-        self.table.setColumnWidth(3, 96)
+        self.table.setColumnWidth(1, 96)
+        self.table.setColumnWidth(2, 170)
+        self.table.setColumnWidth(3, 82)
         self.table.itemSelectionChanged.connect(self._on_select)
         self.table.files_dropped.connect(self.on_drop_files)
         self.table.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
@@ -187,7 +192,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # 右：预览卡片（上面可滚动，操作按钮固定在下方）
         right_pane = QtWidgets.QWidget()
-        right_pane.setFixedWidth(384)
+        right_pane.setFixedWidth(300)
         rp = QtWidgets.QVBoxLayout(right_pane)
         rp.setContentsMargins(0, 0, 0, 0)
         rp.setSpacing(8)
@@ -200,8 +205,8 @@ class MainWindow(QtWidgets.QMainWindow):
         inner.setObjectName('card')
         scroll.setWidget(inner)
         v = QtWidgets.QVBoxLayout(inner)
-        v.setContentsMargins(14, 12, 14, 12)
-        v.setSpacing(4)
+        v.setContentsMargins(11, 9, 11, 9)
+        v.setSpacing(3)
 
         v.addWidget(self._strong('预览'))
         # 只留一格：显示这一项此刻在系统里真正在用的那张图标
@@ -212,7 +217,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_note = QtWidgets.QLabel('选中左侧项目查看效果')
         self.lbl_note.setObjectName('muted')
         self.lbl_note.setWordWrap(True)
-        self.lbl_note.setMinimumHeight(30)
+        self.lbl_note.setMinimumHeight(26)
         v.addWidget(self.lbl_note)
 
         # 拖图换图标：把 png / jpg / bmp / webp / gif / ico 拖进来，自动转成 ico
@@ -233,7 +238,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setFixedHeight(92)
+        self.log.setFixedHeight(64)
         root.addWidget(self.log)
 
         # 第二页：鼠标皮肤
@@ -247,7 +252,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _preview_label(self, checker=False):
         lb = QtWidgets.QLabel()
-        lb.setFixedSize(112, 112)
+        lb.setFixedSize(88, 88)
         lb.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         lb.setStyleSheet('background:%s; border:1px solid #2b3343; border-radius:11px;'
                          % ('#232b3a' if checker else '#eff2f7'))
