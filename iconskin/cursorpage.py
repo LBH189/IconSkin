@@ -4,6 +4,7 @@ import os
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from . import cursorgen
 from . import cursorpix
 from . import cursors
 from .uifx import ButtonGlow, use_hand_cursor
@@ -92,6 +93,8 @@ class CursorPreview(QtWidgets.QWidget):
     def paintEvent(self, event):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        # 光标图放大会块状发毛，交给 Qt 做平滑插值
+        p.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
         rect = self.rect().adjusted(0, 0, -1, -1)
         grad = QtGui.QLinearGradient(rect.topLeft(), rect.bottomRight())
         grad.setColorAt(0, QtGui.QColor('#1a212b'))
@@ -140,6 +143,7 @@ class CursorPage(QtWidgets.QWidget):
         self.folder = ''           # 导入的那一整套所在的文件夹
         self.state = 'Arrow'
         self._build()
+        self.setAcceptDrops(True)      # 图片/光标文件可以直接拖进来
         self.refresh()
 
     # ---------- 界面 ----------
@@ -152,7 +156,7 @@ class CursorPage(QtWidgets.QWidget):
         box = QtWidgets.QVBoxLayout()
         t = QtWidgets.QLabel('鼠标皮肤')
         t.setObjectName('title')
-        s = QtWidgets.QLabel('选一个以 .cur / .ani 光标为主的文件夹，整套换掉鼠标指针；随时能还原')
+        s = QtWidgets.QLabel('选一个装光标的文件夹（.cur / .ani 或 png 等图片都认），整套换掉鼠标指针；随时能还原')
         s.setObjectName('subtitle')
         box.addWidget(t)
         box.addWidget(s)
@@ -220,9 +224,10 @@ class CursorPage(QtWidgets.QWidget):
         left.addWidget(self.table, 1)
 
         self.hint = QtWidgets.QLabel(
-            '光标文件只能是 .cur 或 .ani（png 想当光标得先转成 .cur）。'
-            '名字里带 arrow / text / busy / link 这类词的会自动落到对应位置，认不出来的可以在这一行点「选…」单个指定。'
-            '点表里任意一行，右边预览就放那个位置的指针。')
+            '光标文件认 .cur / .ani；png / jpg / bmp / gif / webp / ico 这类图片也能直接喂进来，'
+            '会自动缩放、转成 .cur 再用（一张图片一个位置，gif 只取第一帧；整张不透明、四边同色的图会把那层底色挖掉）。'
+            '名字里带 arrow / text / busy / link 这类词的会自动落到对应位置，认不出来的可以在这一行点「选…」单个指定，'
+            '也可以把图片直接拖到这个页面上。点表里任意一行，右边预览就放那个位置的指针。')
         self.hint.setObjectName('muted')
         self.hint.setWordWrap(True)
         left.addWidget(self.hint)
@@ -366,49 +371,111 @@ class CursorPage(QtWidgets.QWidget):
         use_hand_cursor(self)       # 行里的「选…」是每次刷新新建的，光标要跟着补
 
     # ---------- 各种操作 ----------
+    _FILTER_CUR = '光标 (*.cur *.ani)'
+    _FILTER_IMG = '图片 (*.png *.jpg *.jpeg *.bmp *.gif *.webp *.ico *.tif *.tiff)'
+    _FILTER_BOTH = ('光标或图片 (*.cur *.ani *.png *.jpg *.jpeg *.bmp *.gif *.webp *.ico *.tif *.tiff);;'
+                    '光标 (*.cur *.ani);;图片 (*.png *.jpg *.jpeg *.bmp *.gif *.webp *.ico *.tif *.tiff)')
+
+    def _as_cursor(self, path):
+        """图片就转成 .cur，别的原样返回；转换出了事返回 ''"""
+        if not cursorgen.is_image(path):
+            return path
+        try:
+            out = cursorgen.convert(path)
+        except Exception as e:      # noqa: BLE001
+            self.win.write_log('「%s」转不成光标：%s' % (os.path.basename(path), e))
+            return ''
+        self.win.write_log('「%s」已转成光标：%s' % (os.path.basename(path),
+                                                os.path.basename(out)))
+        return out
+
+    def _take_paths(self, paths, fallback_first=True):
+        """一批选中的文件/图片 → pending，返回认出几个"""
+        got = 0
+        for i, p in enumerate(paths):
+            cur = self._as_cursor(p)
+            if not cur:
+                continue
+            slot = cursors.guess_slot(p)
+            if slot:
+                self.pending[slot] = cur
+                got += 1
+            elif fallback_first and i == 0:
+                self.pending['Arrow'] = cur      # 第一个认不出来就当普通箭头
+                got += 1
+        return got
+
     def _pick_one(self, slot):
         label = self._slot_label(slot)
         p, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, '给「%s」选一个光标' % label, self.folder or os.path.expanduser('~'),
-            '光标文件 (*.cur *.ani)')
+            self, '给「%s」选一个光标或图片' % label, self.folder or os.path.expanduser('~'),
+            self._FILTER_BOTH)
         if p:
-            self.pending[slot] = p
+            cur = self._as_cursor(p)
+            if not cur:
+                return
+            self.pending[slot] = cur
             self.state = slot
             self.refresh()
 
     def on_pick_files(self):
         files, _ = QtWidgets.QFileDialog.getOpenFileNames(
-            self, '选光标文件（可多选）', self.folder or os.path.expanduser('~'),
-            '光标文件 (*.cur *.ani)')
+            self, '选光标或图片（可多选）', self.folder or os.path.expanduser('~'),
+            self._FILTER_BOTH)
         if not files:
             return
-        got = 0
-        for i, p in enumerate(files):
-            slot = cursors.guess_slot(p)
-            if slot:
-                self.pending[slot] = p
-                got += 1
-            elif i == 0:
-                self.pending['Arrow'] = p      # 第一个认不出来就当普通箭头
-                got += 1
-        self.win.write_log('选了 %d 个光标，认出 %d 个' % (len(files), got))
+        got = self._take_paths(files)
+        self.win.write_log('选了 %d 个文件，认出 %d 个' % (len(files), got))
         self.refresh()
 
     def on_import(self):
         folder = QtWidgets.QFileDialog.getExistingDirectory(
-            self, '选装着光标文件（.cur / .ani）的文件夹',
+            self, '选装着光标或图片的文件夹',
             self.folder or os.path.expanduser('~'))
         if not folder:
             return
+        self._load_folder(folder)
+
+    def _load_folder(self, folder):
         self.folder = folder
-        self.pending, unknown = cursors.scan_folder(folder)
+        self.pending, unknown, converted = cursorgen.import_folder(folder)
         msg = '「%s」里认出 %d 个位置' % (os.path.basename(folder), len(self.pending))
+        if converted:
+            msg += '（其中 %d 个是图片转的）' % converted
         if unknown:
             msg += '，%d 个没认出来（可以单个指定）' % len(unknown)
         self.win.write_log(msg)
         self.lbl_state.setText(msg)
         if 'Arrow' not in self.pending and self.pending:
             self.state = sorted(self.pending)[0]
+        self.refresh()
+
+    # ---------- 直接把文件拖进来 ----------
+    def dragEnterEvent(self, ev):
+        if ev.mimeData().hasUrls():
+            for u in ev.mimeData().urls():
+                if u.isLocalFile():
+                    low = u.toLocalFile().lower()
+                    if low.endswith(cursors.EXTS) or cursorgen.is_image(low):
+                        ev.acceptProposedAction()
+                        return
+        ev.ignore()
+
+    def dropEvent(self, ev):
+        paths = []
+        for u in ev.mimeData().urls():
+            if not u.isLocalFile():
+                continue
+            p = u.toLocalFile()
+            if os.path.isdir(p):
+                self._load_folder(p)
+                return
+            if p.lower().endswith(cursors.EXTS) or cursorgen.is_image(p):
+                paths.append(p)
+        if not paths:
+            return
+        got = self._take_paths(paths)
+        self.win.write_log('拖进来 %d 个文件，认出 %d 个' % (len(paths), got))
         self.refresh()
 
     def on_use_set(self):
