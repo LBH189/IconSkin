@@ -47,8 +47,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle('图标皮肤 IconSkin v%s' % __version__)
-        self.resize(1120, 720)
-        self.setMinimumSize(980, 620)
+        self.resize(1000, 640)
+        self.setMinimumSize(900, 560)
         icon = packs.asset_path('app.ico')
         if os.path.exists(icon):
             self.setWindowIcon(QtGui.QIcon(icon))
@@ -82,7 +82,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.settings.value('ui/geometry_for') == __version__ and geo is not None:
             self.restoreGeometry(geo)
         else:
-            self.resize(1120, 720)
+            self.resize(1000, 640)
             self.settings.setValue('ui/geometry_for', __version__)
 
         self._build()
@@ -95,16 +95,16 @@ class MainWindow(QtWidgets.QMainWindow):
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
         outer = QtWidgets.QVBoxLayout(central)
-        outer.setContentsMargins(10, 8, 10, 8)
-        outer.setSpacing(6)
+        outer.setContentsMargins(8, 6, 8, 6)
+        outer.setSpacing(5)
 
         self.tabs = QtWidgets.QTabWidget()
         outer.addWidget(self.tabs)
 
         page = QtWidgets.QWidget()
         root = QtWidgets.QVBoxLayout(page)
-        root.setContentsMargins(6, 4, 6, 0)
-        root.setSpacing(8)
+        root.setContentsMargins(5, 3, 5, 0)
+        root.setSpacing(6)
         self.tabs.addTab(page, '图标')
 
         head = QtWidgets.QHBoxLayout()
@@ -119,12 +119,12 @@ class MainWindow(QtWidgets.QMainWindow):
         head.addStretch(1)
         self.btn_revert = QtWidgets.QPushButton('还原原图标')
         self.btn_revert.setObjectName('ghost')
-        self.btn_revert.setMinimumHeight(30)
+        self.btn_revert.setMinimumHeight(26)
         self.btn_revert.clicked.connect(self.on_revert)
         head.addWidget(self.btn_revert)
         self.btn_apply = QtWidgets.QPushButton('一键修改')
         self.btn_apply.setObjectName('primary')
-        self.btn_apply.setMinimumHeight(30)
+        self.btn_apply.setMinimumHeight(26)
         self.btn_apply.clicked.connect(self.on_apply)
         self.btn_glow = ButtonGlow(self.btn_apply)
         head.addWidget(self.btn_apply)
@@ -134,7 +134,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bar = QtWidgets.QHBoxLayout()
         bar.addWidget(QtWidgets.QLabel('图标包'))
         self.cb_pack = QtWidgets.QComboBox()
-        self.cb_pack.setMinimumWidth(160)
+        self.cb_pack.setMinimumWidth(150)
         self.cb_pack.currentTextChanged.connect(self._on_pack_changed)
         bar.addWidget(self.cb_pack)
         b_scan = QtWidgets.QPushButton('重新扫描')
@@ -146,7 +146,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bar.addStretch(1)
         self.filter = QtWidgets.QLineEdit()
         self.filter.setPlaceholderText('筛选名称 …')
-        self.filter.setFixedWidth(150)
+        self.filter.setFixedWidth(140)
         self.filter.textChanged.connect(self._apply_filter)
         bar.addWidget(self.filter)
         root.addLayout(bar)
@@ -174,7 +174,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setShowGrid(False)
-        self.table.verticalHeader().setDefaultSectionSize(27)
+        self.table.verticalHeader().setDefaultSectionSize(24)
         hh = self.table.horizontalHeader()
         hh.setDefaultAlignment(QtCore.Qt.AlignmentFlag.AlignLeft
                                | QtCore.Qt.AlignmentFlag.AlignVCenter)
@@ -182,8 +182,8 @@ class MainWindow(QtWidgets.QMainWindow):
         for i in (1, 2, 3):
             hh.setSectionResizeMode(i, QtWidgets.QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(1, 96)
-        self.table.setColumnWidth(2, 170)
-        self.table.setColumnWidth(3, 82)
+        self.table.setColumnWidth(2, 148)
+        self.table.setColumnWidth(3, 74)
         self.table.itemSelectionChanged.connect(self._on_select)
         self.table.files_dropped.connect(self.on_drop_files)
         self.table.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
@@ -192,10 +192,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # 右：预览卡片（上面可滚动，操作按钮固定在下方）
         right_pane = QtWidgets.QWidget()
-        right_pane.setFixedWidth(300)
+        right_pane.setFixedWidth(272)
         rp = QtWidgets.QVBoxLayout(right_pane)
         rp.setContentsMargins(0, 0, 0, 0)
-        rp.setSpacing(8)
+        rp.setSpacing(6)
 
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
@@ -205,7 +205,7 @@ class MainWindow(QtWidgets.QMainWindow):
         inner.setObjectName('card')
         scroll.setWidget(inner)
         v = QtWidgets.QVBoxLayout(inner)
-        v.setContentsMargins(11, 9, 11, 9)
+        v.setContentsMargins(9, 8, 9, 8)
         v.setSpacing(3)
 
         v.addWidget(self._strong('预览'))
@@ -217,7 +217,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_note = QtWidgets.QLabel('选中左侧项目查看效果')
         self.lbl_note.setObjectName('muted')
         self.lbl_note.setWordWrap(True)
-        self.lbl_note.setMinimumHeight(26)
+        self.lbl_note.setMinimumHeight(22)
         v.addWidget(self.lbl_note)
 
         # 拖图换图标：把 png / jpg / bmp / webp / gif / ico 拖进来，自动转成 ico
@@ -238,7 +238,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setFixedHeight(64)
+        self.log.setFixedHeight(56)
         root.addWidget(self.log)
 
         # 第二页：鼠标皮肤
@@ -252,9 +252,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _preview_label(self, checker=False):
         lb = QtWidgets.QLabel()
-        lb.setFixedSize(88, 88)
+        lb.setFixedSize(72, 72)
         lb.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        lb.setStyleSheet('background:%s; border:1px solid #2b3343; border-radius:11px;'
+        lb.setStyleSheet('background:%s; border:1px solid #2b3343; border-radius:9px;'
                          % ('#232b3a' if checker else '#eff2f7'))
         return lb
 

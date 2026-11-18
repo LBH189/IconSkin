@@ -40,7 +40,7 @@ class CursorPreview(QtWidgets.QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setMinimumSize(240, 150)
+        self.setMinimumSize(200, 120)
         self.frames = []          # [(QPixmap, (hx,hy))]
         self.delays = []
         self.idx = 0
@@ -172,7 +172,7 @@ class CursorPage(QtWidgets.QWidget):
         head.addWidget(self.btn_default)
         self.btn_apply = QtWidgets.QPushButton('应用这套鼠标')
         self.btn_apply.setObjectName('primary')
-        self.btn_apply.setMinimumHeight(30)
+        self.btn_apply.setMinimumHeight(26)
         self.btn_apply.clicked.connect(self.on_apply)
         head.addWidget(self.btn_apply)
         self.btn_glow = ButtonGlow(self.btn_apply)
@@ -189,7 +189,7 @@ class CursorPage(QtWidgets.QWidget):
         bar.addSpacing(6)
         bar.addWidget(QtWidgets.QLabel('已存的套'))
         self.cb_sets = QtWidgets.QComboBox()
-        self.cb_sets.setMinimumWidth(150)
+        self.cb_sets.setMinimumWidth(140)
         bar.addWidget(self.cb_sets)
         self.btn_use_set = QtWidgets.QPushButton('装这一套')
         self.btn_use_set.clicked.connect(self.on_use_set)
@@ -212,7 +212,7 @@ class CursorPage(QtWidgets.QWidget):
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.verticalHeader().setDefaultSectionSize(26)
+        self.table.verticalHeader().setDefaultSectionSize(24)
         hh = self.table.horizontalHeader()
         hh.setDefaultAlignment(QtCore.Qt.AlignmentFlag.AlignLeft
                                | QtCore.Qt.AlignmentFlag.AlignVCenter)
@@ -234,7 +234,7 @@ class CursorPage(QtWidgets.QWidget):
 
         # 右栏：预览卡
         right = QtWidgets.QWidget()
-        right.setFixedWidth(288)
+        right.setFixedWidth(264)
         rp = QtWidgets.QVBoxLayout(right)
         rp.setContentsMargins(0, 0, 0, 0)
         rp.setSpacing(8)
@@ -253,7 +253,7 @@ class CursorPage(QtWidgets.QWidget):
         self.lbl_pv = QtWidgets.QLabel('选中一行看这一行现在用的指针')
         self.lbl_pv.setObjectName('muted')
         self.lbl_pv.setWordWrap(True)
-        self.lbl_pv.setMinimumHeight(28)
+        self.lbl_pv.setMinimumHeight(24)
         v.addWidget(self.lbl_pv)
 
         self.btns = QtWidgets.QHBoxLayout()

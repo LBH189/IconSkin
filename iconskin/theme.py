@@ -8,15 +8,15 @@
 QSS = """
 /* 底色：整体深色，卡片浮一层，层次靠 surface / border 区分（亚克力在 Qt 里没有原生模糊，
    用"多层半透表面 + 细描边"做出同样的分层感） */
-QWidget { background:#111419; color:#e9eefb; font-family:"Microsoft YaHei UI"; font-size:12px; }
+QWidget { background:#111419; color:#e9eefb; font-family:"Microsoft YaHei UI"; font-size:11.5px; }
 QMainWindow, QDialog { background:qlineargradient(x1:0, y1:0, x2:0.2, y2:1,
                           stop:0 #0e1117, stop:1 #161c27); }
 QLabel { background:transparent; }
-QLabel#title { font-size:19px; font-weight:700; color:#f4f7ff; letter-spacing:0.4px; }
+QLabel#title { font-size:17px; font-weight:700; color:#f4f7ff; letter-spacing:0.3px; }
 QLabel#subtitle { color:#8691a8; font-size:11px; }
 QLabel#muted { color:#7d889e; }
-QLabel#cardTitle { font-weight:600; font-size:13px; color:#dfe6f5; }
-QLabel#dropMain { font-size:13px; color:#cfd8ea; background:transparent; }
+QLabel#cardTitle { font-weight:600; font-size:12px; color:#dfe6f5; }
+QLabel#dropMain { font-size:12px; color:#cfd8ea; background:transparent; }
 QLabel#dropHint { font-size:10px; color:#7d889e; background:transparent; }
 QFrame#card { background:#191f2a; border:1px solid #262f3e; border-radius:11px; }
 QFrame#hline { background:#262f3e; max-height:1px; border:none; }
@@ -27,14 +27,14 @@ QTabWidget::tab-bar { alignment:left; }
 QTabBar { background:transparent; }
 QTabBar::tab { background:#161c26; color:#8b96ad; border:1px solid #232c3b;
                border-bottom:none; border-top-left-radius:8px; border-top-right-radius:8px;
-               padding:6px 14px; margin-right:5px; font-weight:600; }
+               padding:5px 12px; margin-right:4px; font-weight:600; }
 QTabBar::tab:hover:!selected { background:#1a212c; color:#c6d1e6; }
 QTabBar::tab:selected { background:#1d242f; color:#eef3ff; border-color:#2e3a4d;
                         border-bottom:2px solid #5b8cff; }
 
 /* 按钮：三级层次（主 / 次 / 迷你） */
 QPushButton { background:#1d2431; color:#dbe4f5; border:1px solid #2c3747;
-              border-radius:8px; padding:6px 12px; font-weight:600; }
+              border-radius:7px; padding:5px 10px; font-weight:600; }
 QPushButton:hover { background:#232c3c; border-color:#3b4860; color:#ffffff; }
 QPushButton:pressed { background:#1a2130; }
 QPushButton:focus { border-color:#5b8cff; }
@@ -54,13 +54,13 @@ QPushButton#ghost { background:rgba(29, 36, 49, 0.6); border:1px solid #303c4f; 
 QPushButton#ghost:hover { background:#222b3a; border-color:#42516b; }
 QPushButton#ghost:pressed { background:#1b2331; }
 
-QPushButton#mini { padding:2px 8px; font-size:11px; border-radius:6px; font-weight:400;
+QPushButton#mini { padding:1px 7px; font-size:10.5px; border-radius:6px; font-weight:400;
                    background:#1c2431; border:1px solid #2c3747; }
 QPushButton#mini:hover { background:#253043; border-color:#3f4d66; }
 
 /* 输入类：内嵌式描边，获得焦点时描边变蓝 */
 QLineEdit, QComboBox { background:#161c25; color:#e2e9f7; border:1px solid #2a3444;
-                       border-radius:8px; padding:5px 9px;
+                       border-radius:7px; padding:4px 8px;
                        selection-background-color:#31446b; selection-color:#ffffff; }
 QLineEdit:hover, QComboBox:hover { border-color:#37445a; }
 QLineEdit:focus, QComboBox:focus { border-color:#5b8cff; background:#1a2130; }
@@ -75,16 +75,16 @@ QComboBox QAbstractItemView { background:#1b2230; border:1px solid #2e394b; bord
 QTableWidget { background:#171c25; border:1px solid #232c3a; border-radius:10px;
                gridline-color:transparent; outline:none;
                selection-background-color:#243a5f; selection-color:#ffffff; }
-QTableWidget::item { padding:2px 8px; border:none; }
+QTableWidget::item { padding:1px 6px; border:none; }
 QTableWidget::item:hover { background:#1d2530; }
 QTableWidget::item:selected { background:#243a5f; color:#ffffff; }
-QHeaderView::section { background:#141922; color:#8a96ad; padding:5px 8px 5px 0px;
+QHeaderView::section { background:#141922; color:#8a96ad; padding:4px 6px 4px 0px;
                        border:none; border-bottom:1px solid #27303d; font-weight:600; font-size:11px; }
 QTableCornerButton::section { background:#141922; border:none; }
 
 /* 日志：比卡片更暗一档，让它像是"控制台" */
 QPlainTextEdit { background:#10141b; border:1px solid #202836; border-radius:10px;
-                 color:#8899b3; font-family:Consolas; font-size:11px; padding:6px 9px;
+                 color:#8899b3; font-family:Consolas; font-size:10.5px; padding:4px 8px;
                  selection-background-color:#2b3f61; }
 QProgressBar { background:#1a212b; border:none; border-radius:3px; text-align:center;
                color:transparent; max-height:6px; }

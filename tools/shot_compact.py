@@ -12,7 +12,7 @@ from iconskin.app import MainWindow, QSS
 from main import _install_zh
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                   '预览', '紧凑界面.png')
+                   '预览', '小巧界面.png')
 
 
 def main():
@@ -22,7 +22,7 @@ def main():
     app.setStyleSheet(QSS)
     app.setFont(QtGui.QFont('Microsoft YaHei UI', 9))
     win = MainWindow()
-    win.resize(1120, 720)
+    win.resize(1000, 640)
     # 别被上次记住的窗口位置覆盖
     win.settings.setValue('ui/geometry', QtCore.QByteArray())
     win.show()
@@ -36,7 +36,7 @@ def main():
         QtCore.QTimer.singleShot(900, shot2)
 
     def shot2():
-        p = os.path.join(os.path.dirname(OUT), '紧凑界面-鼠标页.png')
+        p = os.path.join(os.path.dirname(OUT), '小巧界面-鼠标页.png')
         win.grab().save(p)
         print('已保存', p)
         app.quit()
