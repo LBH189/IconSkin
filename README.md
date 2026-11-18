@@ -10,7 +10,7 @@
 
 | 文件 | 怎么用 |
 | --- | --- |
-| `IconSkin-Setup-1.0.0.exe` | 安装版，默认装在 `%LOCALAPPDATA%\Programs\IconSkin`，不弹 UAC；开始菜单、桌面都有快捷方式 |
+| `IconSkin-Setup-1.0.1.exe` | 安装版，默认装在 `%LOCALAPPDATA%\Programs\IconSkin`，不弹 UAC；开始菜单、桌面都有快捷方式 |
 | `IconSkin.exe` | 绿色版单文件，双击就跑，不写安装项 |
 | `IconSkin-source-*.zip` | 源码，`pip install -r requirements.txt` 后 `python main.py` |
 
@@ -97,6 +97,8 @@
 | 基础 | `jobs.py` | 后台线程 + 进度回调，界面不卡 |
 
 约定：`targets.py` 是唯一碰注册表和快捷方式的地方，`core.py` 是唯一碰像素算法的地方。
+
+版本号只写在一处：`iconskin/__init__.py` 的 `__version__`。窗口标题、托盘提示、安装包文件名、Release 名称都跟着它走。每次改动 +1（补丁位），然后 `python tools/make_installer.py` 出安装包、`git tag v<版本>` 发版。
 
 ## 数据和目录
 

@@ -3,6 +3,7 @@
 
 把软件图标抠成透明底，生成图标包，并一键替换到 Nexus 停靠栏和桌面快捷方式。
 """
+from . import __version__
 import os
 import sys
 import time
@@ -45,7 +46,7 @@ def image_to_icon(path, params):
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('图标皮肤 IconSkin')
+        self.setWindowTitle('图标皮肤 IconSkin v%s' % __version__)
         self.resize(1200, 860)
         self.setMinimumSize(1060, 720)
         icon = packs.asset_path('app.ico')
@@ -274,7 +275,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         icon = QtGui.QIcon(packs.asset_path('app.ico'))
         self.tray = QtWidgets.QSystemTrayIcon(icon, self)
-        self.tray.setToolTip('图标皮肤 IconSkin')
+        self.tray.setToolTip('图标皮肤 IconSkin v%s' % __version__)
         menu = QtWidgets.QMenu()
         act_show = menu.addAction('显示主界面')
         act_show.triggered.connect(self._show_from_tray)
