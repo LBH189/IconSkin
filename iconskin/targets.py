@@ -452,6 +452,30 @@ def lnk_writable(path):
         return False
 
 
+def is_admin():
+    """现在是不是管理员身份在跑"""
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:      # noqa: BLE001
+        return False
+
+
+def relaunch_as_admin():
+    """以管理员身份重新拉起本程序；返回 True 表示 UAC 通过了"""
+    if getattr(sys, 'frozen', False):
+        exe, params = sys.executable, ''
+    else:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        exe = sys.executable
+        params = '"%s"' % os.path.join(root, 'main.py')
+    try:
+        rc = ctypes.windll.shell32.ShellExecuteW(None, 'runas', exe, params,
+                                                 os.getcwd(), 1)
+    except OSError:
+        rc = 0
+    return rc > 32
+
+
 def read_lnk_icon(path):
     """回读快捷方式的 IconLocation（写完核对用）"""
     q = path.replace("'", "''")

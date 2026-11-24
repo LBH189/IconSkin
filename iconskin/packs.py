@@ -61,8 +61,17 @@ def _safe_name(name):
     return out or 'icon'
 
 
+def _strip_tail(name):
+    """「剪映专业版.exe - 快捷方式」这种名字去掉尾巴，存成「剪映专业版.ico」"""
+    s = name or ''
+    for tail in (' - 快捷方式', '- 快捷方式', ' 快捷方式', '.lnk', '.exe'):
+        if s.lower().endswith(tail.lower()):
+            s = s[:len(s) - len(tail)]
+    return s.strip() or s
+
+
 def custom_icon_stem(target):
-    return _safe_name(target.icon_name)
+    return _safe_name(_strip_tail(target.icon_name))
 
 
 def custom_icon_path(target):

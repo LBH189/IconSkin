@@ -184,6 +184,15 @@ class MainWindow(QtWidgets.QMainWindow):
         hint2.setObjectName('muted')
         bar2.addWidget(hint2)
         bar2.addStretch(1)
+        # 公共桌面上的快捷方式要管理员权限才写得动；给个按钮，重启一次以后不再弹 UAC
+        self.btn_admin = None
+        if not T.is_admin():
+            self.btn_admin = QtWidgets.QPushButton('以管理员身份重启')
+            self.btn_admin.setObjectName('ghost')
+            self.btn_admin.setToolTip('公共桌面（C:\\Users\\Public\\Desktop）上的快捷方式'
+                                      '要管理员权限才改得动；重启一次就不用每次点 UAC')
+            self.btn_admin.clicked.connect(self.on_relaunch_admin)
+            bar2.addWidget(self.btn_admin)
         root.addLayout(bar2)
 
         split = QtWidgets.QHBoxLayout()
@@ -218,7 +227,7 @@ class MainWindow(QtWidgets.QMainWindow):
         v.addWidget(self._strong('预览'))
         # 只留一格：显示这一项此刻在系统里真正在用的那张图标
         self.lbl_before = self._preview_label(checker=True)
-        v.addWidget(self._with_caption('原图标', self.lbl_before), 0,
+        v.addWidget(self._with_caption('现在在用', self.lbl_before), 0,
                     QtCore.Qt.AlignmentFlag.AlignHCenter)
 
         self.lbl_note = QtWidgets.QLabel('点一个图标，这里出预览')
@@ -496,7 +505,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_stat.setText('已换过 %d 项' % n if n else '还没换过图标：点一格，拖张图进去')
 
     def _log_data_dir(self):
-        """数据放哪了：程序目录写不进去时明确告诉用户（不然用户找不到 packs / backups）"""
+        """数据放哪了：程序目录写不进去时才提示（不然用户找不到 custom / backups）"""
+        if os.environ.get('ICONSKIN_HOME'):
+            return      # 自己指定的目录，不用解释
         root = packs.data_root()
         if getattr(sys, 'frozen', False):
             prog = os.path.dirname(sys.executable)
@@ -865,7 +876,11 @@ class MainWindow(QtWidgets.QMainWindow):
                                       % (t.label, note or '文件不在了', more))
             return
         self._set_preview(img)
-        self.lbl_note.setText('「%s」现在生效的图标 ｜ %s%s' % (t.label, note, more))
+        hint = ''
+        own = packs.custom_icon(t)
+        if own and not self._in_system(t, own):
+            hint = '（你已经换过图，但系统里还是这张：点「一键修改」写进去）'
+        self.lbl_note.setText('「%s」现在生效的图标 ｜ %s%s%s' % (t.label, note, more, hint))
 
     def _fallback_icon(self, t, note=''):
         """注册表/快捷方式里没有图标值（也就是没套自定义图标）时，
@@ -1089,6 +1104,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._start(work, done)
 
     # ---------- 白图标修复 ----------
+    def on_relaunch_admin(self):
+        if T.relaunch_as_admin():
+            self.write_log('已请求管理员权限：本窗口马上关掉，新开的窗口里换图就不用再点 UAC 了')
+            QtCore.QTimer.singleShot(1500, QtWidgets.QApplication.quit)
+        else:
+            self.write_log('没拿到管理员权限（UAC 点了否，或系统不允许），这次只能改当前用户能写的东西')
+
     def on_fix_icons(self):
         if not self.targets:
             QtWidgets.QMessageBox.information(self, '提示', '先点「重新扫描」读一遍目标')
@@ -1174,29 +1196,45 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _apply_image_to(self, t, path):
         params = self.current_params()
+        # 一格背后常常是「停靠栏 + 桌面」两个入口：换图必须两个一起写，
+        # 只写选中的那一个，桌面上就会一直是旧图标
+        members = self._members(t) or [t]
+        keys = {m.key for m in members}
 
         def work(log=None):
             img, note = image_to_icon(path, params)
             if img is None:
                 raise RuntimeError('读不出这张图：%s' % path)
-            # 这张图只给当前这一项用，写进 custom 目录
+            # 这张图在 custom 目录里按程序名存一张，同程序的入口共用
             core.save_icon(img, packs.custom_dir(), packs.custom_icon_stem(t))
             log('[更改] %s ← %s ｜ %s' % (t.label, os.path.basename(path), note))
-            return A.apply_custom([t], only_keys={t.key}, log=log)
+            return A.apply_custom(members, only_keys=keys, log=log)
 
         def done(res):
             self._end_busy()
-            denied = int((res or {}).get('lnk_denied') or 0)
-            wrote = int((res or {}).get('applied') or 0)
-            if denied and not wrote:
+            res = res or {}
+            denied = int(res.get('lnk_denied') or 0)
+            wrote = int(res.get('applied') or 0)
+            if wrote:
+                self.write_log('「%s」写好了：停靠栏 %d 处、桌面快捷方式 %d 个、系统图标 %d 项'
+                               % (t.label, res.get('dock', 0), res.get('lnk', 0),
+                                  res.get('sys', 0)))
+            if denied:
                 self.write_log('「%s」的图片已经存成图标，但这条快捷方式在公共桌面（%s），'
                                '没拿到管理员权限，桌面上还是旧图标'
                                % (t.label, t.extra.get('file', '')))
-                QtWidgets.QMessageBox.warning(
-                    self, '这项还没改到桌面上',
+                box = QtWidgets.QMessageBox(self)
+                box.setWindowTitle('这项还没改到桌面上')
+                box.setText(
                     '「%s」的快捷方式在 C:\\Users\\Public\\Desktop，普通权限写不进去。\n\n'
-                    '再换一次时，UAC 弹出来点「是」就能写进去；\n'
-                    '也可以右键本程序「以管理员身份运行」后再换。' % t.label)
+                    '点「以管理员身份重启」，在新窗口里再拖一次就写进去了；\n'
+                    '或者这次 UAC 弹出来点「是」。' % t.label)
+                box.setStandardButtons(QtWidgets.QMessageBox.StandardButton.Yes
+                                       | QtWidgets.QMessageBox.StandardButton.No)
+                box.button(QtWidgets.QMessageBox.StandardButton.Yes).setText('以管理员身份重启')
+                box.button(QtWidgets.QMessageBox.StandardButton.No).setText('先算了')
+                if box.exec() == QtWidgets.QMessageBox.StandardButton.Yes:
+                    self.on_relaunch_admin()
             else:
                 self.write_log('「%s」的图标已换成 %s（已转成多尺寸 ico 并写入）'
                                % (t.label, os.path.basename(path)))

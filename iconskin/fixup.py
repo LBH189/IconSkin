@@ -185,8 +185,20 @@ def repair(targets, log=None, restart=True, clear_cache=True):
         T.write_dock_icon(t, loc)
         t.status = '已修复'
     if lnk_pairs:
-        wr = T.write_lnk_icons(lnk_pairs)
-        for f, why in wr.get('failed', []):
+        # 公共桌面上的快捷方式普通权限写不动，跟「一键修改」一样走一次提权
+        allowed, blocked = [], []
+        for f, loc in lnk_pairs:
+            (allowed if T.lnk_writable(f) else blocked).append((f, loc))
+        failed = list((T.write_lnk_icons(allowed) if allowed else {}).get('failed') or [])
+        if blocked:
+            log('[提权] %d 个快捷方式在公共桌面，正在请求管理员权限（会弹一次 UAC）'
+                % len(blocked))
+            er = T.write_lnk_icons_elevated(blocked)
+            failed += list(er.get('failed') or [])
+            if er.get('denied'):
+                log('[修不了] 没拿到管理员权限，这几项没改：%s'
+                    % '、'.join(os.path.splitext(os.path.basename(f))[0] for f, _l in blocked))
+        for f, why in failed[:8]:
             log('[修不了] %s：%s' % (os.path.basename(f), why))
     for t, loc in sys_pairs:
         try:

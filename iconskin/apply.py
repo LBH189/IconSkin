@@ -77,6 +77,7 @@ def apply_custom(items, only_keys=None, log=None, restart=True, backup_first=Tru
 
     for t, ico in dock_pairs:
         T.write_dock_icon(t, ico)
+        t.extra['current'] = ico      # 状态列当场跟着变，不用等重新扫描
         t.status = '已应用'
         t.applied = True
         log('停靠栏 · %s → %s' % (t.label, os.path.basename(ico)))
@@ -155,9 +156,11 @@ def apply_custom(items, only_keys=None, log=None, restart=True, backup_first=Tru
         if len(lnk_failed) > 8:
             log('…另有 %d 个没写成' % (len(lnk_failed) - 8))
         ok_set = {os.path.normcase(f) for f in ok_files}
+        loc_by_file = {os.path.normcase(f): loc for f, loc in lnk_pairs}
         for t in picked:
             if (t.kind == 'desktop'
                     and os.path.normcase(t.extra.get('file', '')) in ok_set):
+                t.extra['current'] = loc_by_file.get(os.path.normcase(t.extra.get('file', '')), '')
                 t.status = '已应用'
                 t.applied = True
 
