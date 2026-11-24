@@ -855,14 +855,30 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pv_key = icon
         # 快捷方式只写了「,0」（有序号没路径）时也算没图标：以前把 ',0' 当有值，
         # 于是不走兜底、直接报「读不到这张图标」，其实它用的是目标程序自带的图标
-        has_path = bool(self._split_icon(icon)[0].strip())
+        path_only = self._split_icon(icon)[0].strip()
+        has_path = bool(path_only)
         img, note = self._load_icon_string(icon, t)
         more = '' if len(sel) == 1 else '（选了 %d 项，先看第一项）' % len(sel)
+        # 「你换过的图」和「系统现在用的」不是一回事：这张说明写清楚，别让人以为换完没生效
+        own = packs.custom_icon(t)
+        hint = ''
+        if own and not self._in_system(t, own):
+            hint = '\n你换的那张还在 custom\\%s，系统里没写进去 → 点「一键修改」' % os.path.basename(own)
         if img is None and not has_path:
             img = self._fallback_icon(t, note)
             if img is not None:
                 self._set_preview(img)
+                self.lbl_note.setText(self.lbl_note.text() + hint)
                 return
+        if img is None and has_path and not os.path.exists(path_only):
+            # 指向的文件已经没了（多半是以前图标包留下的路径）：桌面就是空的，这里退回程序自带图标
+            img = self._fallback_icon(t, note)
+            self._set_preview(img or Image.new('RGBA', (256, 256), (0, 0, 0, 0)))
+            self.lbl_note.setText(
+                '「%s」桌面上那条快捷方式指向的图标文件没了（%s）\n'
+                '所以桌面是空的，这里先显示程序自带图标%s'
+                % (t.label, os.path.basename(path_only), hint))
+            return
         if img is None:
             self._set_preview(Image.new('RGBA', (256, 256), (0, 0, 0, 0)))
             if t.extra.get('system') and not has_path:
@@ -876,10 +892,6 @@ class MainWindow(QtWidgets.QMainWindow):
                                       % (t.label, note or '文件不在了', more))
             return
         self._set_preview(img)
-        hint = ''
-        own = packs.custom_icon(t)
-        if own and not self._in_system(t, own):
-            hint = '（你已经换过图，但系统里还是这张：点「一键修改」写进去）'
         self.lbl_note.setText('「%s」现在生效的图标 ｜ %s%s%s' % (t.label, note, more, hint))
 
     def _fallback_icon(self, t, note=''):

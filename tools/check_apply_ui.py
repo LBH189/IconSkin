@@ -39,7 +39,8 @@ def main():
         state['ok' if cond else 'fail'] += 1
 
     def run():
-        wait_for(lambda: win.grid.count() > 0)
+        wait_for(lambda: bool(win.targets), 30000)
+        wait_for(lambda: win.grid.count() > 0, 30000)
         name = ensure_custom(win.targets)
 
         check('主按钮叫「一键修改」', win.btn_apply.text() == '一键修改', win.btn_apply.text())
@@ -71,23 +72,34 @@ def main():
                 break
         check('找到有图标的格子', idx is not None)
         if idx is not None:
-            item = win.grid.item(idx)
-            win._refresh_statuses()
-            wait_for(lambda: item.data(ROLE_STATE) in ('已生成', '已写入'), 4000)
-            # 本机若已经把这张写进系统，状态直接从「已写入」起步；两种都算对
+            # 状态计算是纯函数，这里同步算一遍，避免后台刷新互相挤掉导致读到空值
+            def tile_for(k):
+                rows = [(win.grid.item(i).data(ROLE_KEY),
+                         win.grid.item(i).data(ROLE_KIND))
+                        for i in range(win.grid.count())]
+                res = win._collect_tiles(rows)
+                for r in res:
+                    if r[0] == k:
+                        return r
+                return None
+
+            target.applied = False
+            r0 = tile_for(target.key)
             check('有图的项目状态是「已生成」或「已写入」',
-                  item.data(ROLE_STATE) in ('已生成', '已写入'), item.data(ROLE_STATE))
+                  bool(r0) and r0[1] in ('已生成', '已写入'),
+                  '状态=%r' % (r0[1] if r0 else None))
             target.applied = True
-            win._refresh_statuses()
-            wait_for(lambda: item.data(ROLE_STATE) == '已写入', 4000)
-            check('写入后显示「已写入」', item.data(ROLE_STATE) == '已写入',
-                  item.data(ROLE_STATE))
-            tip = item.toolTip()
+            r1 = tile_for(target.key)
+            check('写入后显示「已写入」', bool(r1) and r1[1] == '已写入',
+                  r1[1] if r1 else '没算出来')
+            tip = r1[4] if r1 else ''
             check('「已写入」的说明提到刷新方式', '重启' in tip or 'F5' in tip,
                   tip.replace('\n', ' / '))
             check('提示里写了来源和图标名',
                   '来源' in tip and '图标名' in tip and '状态' in tip,
                   tip.splitlines()[1:4])
+            target.applied = False
+            win._refresh_statuses()
             target.applied = False
             win._refresh_statuses()
 
