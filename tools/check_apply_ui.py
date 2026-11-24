@@ -12,7 +12,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from iconskin import packs
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _fixture import ensure_pack
+from _fixture import ensure_pack, wait_for
 from iconskin.app import MainWindow, QSS
 from main import _install_zh
 
@@ -40,7 +40,7 @@ def main():
 
     def run():
         win.reload_packs(ensure_pack())
-        QtWidgets.QApplication.processEvents()
+        wait_for(lambda: win.grid.count() > 0)
         pack_name = win.current_pack()
 
         check('主按钮叫「一键修改」', win.btn_apply.text() == '一键修改', win.btn_apply.text())
@@ -75,12 +75,12 @@ def main():
         if idx is not None:
             item = win.grid.item(idx)
             win._refresh_statuses(pack_name)
-            QtWidgets.QApplication.processEvents()
+            wait_for(lambda: item.data(ROLE_STATE) == '已生成', 4000)
             check('未写入时显示「已生成」', item.data(ROLE_STATE) == '已生成',
                   item.data(ROLE_STATE))
             target.applied = True
             win._refresh_statuses(pack_name)
-            QtWidgets.QApplication.processEvents()
+            wait_for(lambda: item.data(ROLE_STATE) == '已写入', 4000)
             check('写入后显示「已写入」', item.data(ROLE_STATE) == '已写入',
                   item.data(ROLE_STATE))
             tip = item.toolTip()

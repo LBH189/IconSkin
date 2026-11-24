@@ -12,6 +12,9 @@ import winreg
 
 DOCK_KEY = r'Software\WinSTEP2000\NeXuS\Docks'
 
+# 自检用：这一轮一共起了多少次 PowerShell（一次进程就是一秒上下，卡不卡全看这个数）
+PS_CALLS = [0]
+
 
 class Target:
     """一个可替换图标的条目"""
@@ -66,6 +69,7 @@ def run_ps(script, timeout=30):
     tmp = tempfile.NamedTemporaryFile('w', suffix='.ps1', delete=False, encoding='utf-8-sig')
     tmp.write(script)
     tmp.close()
+    PS_CALLS[0] += 1
     out = tempfile.NamedTemporaryFile('wb', suffix='.txt', delete=False)
     out.close()
     cmd = [_ps_exe(), '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmp.name]
@@ -455,6 +459,54 @@ def read_lnk_icon(path):
                  "$s = $sh.CreateShortcut('%s')\n"
                  "Write-Output $s.IconLocation" % q)
     return out.strip().splitlines()[-1].strip() if out.strip() else ''
+
+
+def read_lnk_icons(paths):
+    """一次 PowerShell 把一批快捷方式的 IconLocation 读回来
+
+    以前是一格一个快捷方式、一个快捷方式起一次 PowerShell；二十来个桌面图标
+    就是二十几秒的进程启动，界面全程跟着卡。这里统一收成一次调用。"""
+    paths = [p for p in (paths or []) if p]
+    if not paths:
+        return {}
+    tag = '%s_%s' % (os.getpid(), int(time.time() * 1000))
+    data_file = os.path.join(tempfile.gettempdir(), 'iconskin_lnks_%s.json' % tag)
+    out_file = os.path.join(tempfile.gettempdir(), 'iconskin_lnks_%s_out.json' % tag)
+    with open(data_file, 'w', encoding='utf-8') as fh:
+        json.dump(paths, fh, ensure_ascii=False)
+    script = r'''
+$j = Get-Content -LiteralPath '{0}' -Raw -Encoding UTF8 | ConvertFrom-Json
+$sh = New-Object -ComObject WScript.Shell
+$o = @{{}}
+foreach ($f in $j) {{
+  try {{
+    if (Test-Path -LiteralPath $f) {{
+      $s = $sh.CreateShortcut($f)
+      $o[$f] = [string]$s.IconLocation
+    }}
+  }} catch {{ }}
+}}
+$o | ConvertTo-Json -Depth 3 -Compress | Set-Content -LiteralPath '{1}' -Encoding UTF8
+'''.format(data_file, out_file)
+    got = {}
+    try:
+        run_ps(script)
+        if os.path.exists(out_file):
+            with open(out_file, 'r', encoding='utf-8-sig', errors='replace') as fh:
+                raw = fh.read().strip()
+            if raw:
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    got = {k: (v or '') for k, v in data.items()}
+    except Exception:       # noqa: BLE001
+        got = {}
+    finally:
+        for p in (data_file, out_file):
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+    return got
 
 
 def _parse_lnk_results(out):

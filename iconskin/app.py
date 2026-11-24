@@ -4,9 +4,11 @@
 把软件图标抠成透明底，生成图标包，并一键替换到 Nexus 停靠栏和桌面快捷方式。
 """
 from . import __version__
+import gc
 import os
 import sys
 import time
+from collections import OrderedDict
 
 from PIL import Image
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -26,6 +28,24 @@ from .uifx import ButtonGlow, use_hand_cursor
 
 
 
+class _LimCache(OrderedDict):
+    """有上限的小缓存：图只留最近用到的那些，堆太满就扔最老的
+
+    每张图标在内存里都是 256×256 RGBA（约 256KB），不设上限的话换几轮图就一路涨。
+    """
+
+    def __init__(self, cap):
+        super().__init__()
+        self.cap = cap
+
+    def __setitem__(self, key, value):
+        if key in self:
+            super().__delitem__(key)
+        super().__setitem__(key, value)
+        while len(self) > self.cap:
+            self.popitem(last=False)
+
+
 def image_to_icon(path, params):
     """一张普通图片 / ico → 256×256 RGBA，返回 (图, 说明)"""
     if path.lower().endswith('.ico'):
@@ -37,9 +57,9 @@ def image_to_icon(path, params):
         square.alpha_composite(img, ((side - img.width) // 2,
                                      (side - img.height) // 2))
         return square.resize((256, 256), Image.LANCZOS), '取 ico 里最大的一张'
-    img = Image.open(path)
-    img.load()
-    img = img.convert('RGBA')
+    with Image.open(path) as im:
+        im.load()
+        img = im.convert('RGBA')
     return core.cut_image(img, params)
 
 
@@ -57,21 +77,27 @@ class MainWindow(QtWidgets.QMainWindow):
         self.pack_list = []
         self.jobs = []
         self.link_groups = {}
-        self._preview_cache = {}
         # 参数一动就重画预览：稍微延时合并连续拖动
         self._pv_timer = QtCore.QTimer(self)
         self._pv_timer.setSingleShot(True)
         self._pv_timer.timeout.connect(self._preview_now)
-        self._src_cache = {}        # 目标 key -> (原图, 说明)，避免每拖一格都去读 exe
-        self._tile_cache = {}       # (key, 图标值) -> 格子上的小图，避免重复解码
+        self._src_cache = _LimCache(64)   # 目标 key -> (原图, 说明)，避免每拖一格都去读 exe
+        self._pil_cache = _LimCache(256)  # (key, 图标值) -> 42×42 的 PIL 图，后台算、界面贴
+        self._trimmed = False
         self._pv_key = None         # 上一次画出来的图标值，用来判断系统里有没有变
         self._lib_autofill_done = False   # 本次运行是否已按本机程序补过图标包
-        self._lnk_cache = {}        # 快捷方式文件 -> (改动时间, IconLocation)
+        self._lnk_cache = _LimCache(512)  # 快捷方式文件 -> (改动时间, IconLocation)
         # 这一项在别处被改（资源管理器、Nexus）时，预览自己跟上
         self._live_timer = QtCore.QTimer(self)
         self._live_timer.setInterval(1500)
         self._live_timer.timeout.connect(self._check_live_icon)
         self._live_timer.start()
+        # 桌面快捷方式的图标值在后台批量读：一次 PowerShell 读全，界面不再自己起进程
+        self._lnk_syncing = False
+        self._lnk_timer = QtCore.QTimer(self)
+        self._lnk_timer.setInterval(10000)
+        self._lnk_timer.timeout.connect(self._sync_lnk_icons)
+        self._lnk_timer.start()
 
         # 界面状态记忆：窗口位置、上次用的图标包、关闭窗口时是收托盘还是退出
         self.settings = QtCore.QSettings('IconSkin', 'IconSkin')
@@ -89,6 +115,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build()
         self._build_tray()
         use_hand_cursor(self)       # 按钮统一小手光标
+        # 退出时先把后台线程收干净，否则 QThread 被销毁，进程以 0xC0000409 掉掉
+        app = QtWidgets.QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._stop_jobs)
         QtCore.QTimer.singleShot(60, self.scan_targets)
 
     # ---------- 界面 ----------
@@ -226,9 +256,25 @@ class MainWindow(QtWidgets.QMainWindow):
         self.log.setFixedHeight(56)
         root.addWidget(self.log)
 
-        # 第二页：鼠标皮肤
-        self.cursor_page = CursorPage(self)
-        self.tabs.addTab(self.cursor_page, '鼠标皮肤')
+        # 第二页：鼠标皮肤。第一次点进去才建，省启动时间和内存
+        self.cursor_page = None
+        self._cursor_host = QtWidgets.QWidget()
+        self._cursor_host_lay = QtWidgets.QVBoxLayout(self._cursor_host)
+        self._cursor_host_lay.setContentsMargins(0, 0, 0, 0)
+        self._cursor_host_lay.setSpacing(0)
+        self.tabs.addTab(self._cursor_host, '鼠标皮肤')
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+
+    def _ensure_cursor_page(self):
+        if self.cursor_page is None:
+            self.cursor_page = CursorPage(self)
+            self._cursor_host_lay.addWidget(self.cursor_page)
+        return self.cursor_page
+
+    def _on_tab_changed(self, index):
+        if self.tabs.widget(index) is self._cursor_host:
+            page = self._ensure_cursor_page()
+            page.refresh()
 
     def _strong(self, text):
         lb = QtWidgets.QLabel(text)
@@ -343,6 +389,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         event.ignore()
         self.hide()
+        self._trim_memory()         # 收进托盘时把图缓存放掉，常驻占的内存小一截
         if not self._tray_hint_shown:
             self.tray.showMessage(
                 '图标皮肤',
@@ -351,19 +398,41 @@ class MainWindow(QtWidgets.QMainWindow):
             self._tray_hint_shown = True
             self.settings.setValue('ui/tray_hint_shown', True)
 
+    def _trim_memory(self):
+        """放掉图标缓存：窗口不看着的时候，没必要把一堆 256×256 的图留在内存里"""
+        self._src_cache.clear()
+        self._pil_cache.clear()
+        self._trimmed = True
+        gc.collect()
+
+    def changeEvent(self, event):
+        # 最小化也按「没在看」处理
+        if (event.type() == QtCore.QEvent.Type.WindowStateChange
+                and self.isMinimized() and not self._quitting):
+            self._trim_memory()
+        super().changeEvent(event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # 从托盘 / 最小化回来时缓存已经清空了，重新画一遍格子
+        if getattr(self, '_trimmed', False) and self.targets:
+            self._trimmed = False
+            QtCore.QTimer.singleShot(0, lambda: self._refresh_statuses(self.current_pack()))
+
     # ---------- 日志 ----------
     def write_log(self, msg):
         self.log.appendPlainText(msg)
         self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
 
-    def _start(self, fn, on_done, *args):
+    def _start(self, fn, on_done, *args, busy=True):
         job = Job(fn, *args)
         job.log.connect(self.write_log)
         job.done.connect(on_done)
         job.done.connect(lambda _r, j=job: self.jobs.remove(j) if j in self.jobs else None)
         job.finished.connect(job.deleteLater)
         self.jobs.append(job)
-        self.pb.setRange(0, 0)          # 忙碌状态
+        if busy:
+            self.pb.setRange(0, 0)          # 忙碌状态
         job.start()
         return job
 
@@ -390,7 +459,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._end_busy()
         self.targets = targets or []
         self._src_cache.clear()     # 重新扫描后程序路径可能变了
-        self._tile_cache.clear()
+        self._pil_cache.clear()
         # 桌面快捷方式有的写在公共桌面上，普通权限改不动，先探一下
         for t in self.targets:
             if t.kind == 'desktop':
@@ -426,6 +495,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reload_packs()
         # 装完就能用：扫到的程序，四套包里没有对应图标的，按自家图标现算一套
         QtCore.QTimer.singleShot(400, self._autofill_library)
+        # 桌面快捷方式的图标值一次批量读回来，后面所有地方都只用缓存
+        QtCore.QTimer.singleShot(800, self._sync_lnk_icons)
 
     # ---------- 按本机程序补齐图标库 ----------
     def _library_logos(self):
@@ -474,13 +545,12 @@ class MainWindow(QtWidgets.QMainWindow):
             # 程序不带现成图标包，这套「按本机程序补齐」也就不跑了
             return
         self._lib_autofill_done = True
-        logos = self._library_logos()
-        if not logos:
-            if manual:
-                self.write_log('没扫到能取图标的程序，先点「重新扫描」')
-            return
 
         def work(log=None):
+            # 取图标要读一大堆 exe / 快捷方式，以前在界面线程拼完才开线程，开一次卡一次
+            logos = self._library_logos()
+            if not logos:
+                return None
             return libs.build_from_logos(logos, log=log)
 
         def done(added):
@@ -491,7 +561,10 @@ class MainWindow(QtWidgets.QMainWindow):
                                % ('、'.join('%s +%d' % (k, v) for k, v in added.items()), total))
                 self.reload_packs(self.current_pack())
             elif manual:
-                self.write_log('包里已经有本机这些程序的图标了，没有新增')
+                if added is None:
+                    self.write_log('没扫到能取图标的程序，先点「重新扫描」')
+                else:
+                    self.write_log('包里已经有本机这些程序的图标了，没有新增')
 
         self._start(work, done)
 
@@ -595,60 +668,74 @@ class MainWindow(QtWidgets.QMainWindow):
         p.end()
         return QtGui.QIcon(pm)
 
-    def _live_tile_pixmap(self, t):
-        """这一格现在在系统里真正显示的那张图（读不到给空图）"""
+    def _live_tile_image(self, t):
+        """这一格现在在系统里真正显示的那张图（PIL，读不到给 None）
+
+        这个函数会在后台线程里跑，只管算图，不碰任何 Qt 对象
+        """
         try:
             live = self._live_icon_string(t) or ''
         except Exception:       # noqa: BLE001
-            return QtGui.QPixmap()
+            return None
         if not live:
-            return QtGui.QPixmap()
+            return None
         key = (t.key, live)
-        hit = self._tile_cache.get(key)
+        hit = self._pil_cache.get(key)
         if hit is not None:
             return hit
         img, _note = self._load_icon_string(live, t)
-        pm = QtGui.QPixmap()
-        if img is not None:
-            pic = img.convert('RGBA').resize((42, 42), Image.LANCZOS)
-            data = pic.tobytes('raw', 'RGBA')
-            qimg = QtGui.QImage(data, 42, 42, 42 * 4,
-                                QtGui.QImage.Format.Format_RGBA8888).copy()
-            pm = QtGui.QPixmap.fromImage(qimg)
-        if not pm.isNull():
-            self._tile_cache[key] = pm
-        return pm
+        if img is None:
+            return None
+        pic = img.convert('RGBA').resize((42, 42), Image.LANCZOS)
+        self._pil_cache[key] = pic
+        return pic
 
-    def _tile_icon(self, t, icons, pack_name, color=None):
-        """格子上的图：先按系统里现在用的那张画，没有再用包里这张，最后才用空白板"""
-        ico = self._pick_icon_file(t, icons, pack_name)
-        pm = self._live_tile_pixmap(t)
-        if pm.isNull() and ico and os.path.exists(ico):
-            pm = QtGui.QIcon(ico).pixmap(QtCore.QSize(40, 40))
-        if pm.isNull():
+    def _tile_image(self, t, icons, pack_name):
+        """格子上那张图（PIL）：系统现在用的 → 包里这张 → 程序自带 → None（画空板）"""
+        pic = self._live_tile_image(t)
+        if pic is None:
+            ico = self._pick_icon_file(t, icons, pack_name)
+            if ico and os.path.exists(ico):
+                try:
+                    with Image.open(ico) as im:
+                        im.load()
+                        pic = im.convert('RGBA').resize((42, 42), Image.LANCZOS)
+                except OSError:
+                    pic = None
+        if pic is None:
             src = T.icon_source(t.path) if t.path else ''
             if src and os.path.exists(src):
-                pm = QtGui.QIcon(src).pixmap(QtCore.QSize(40, 40))
-        if pm.isNull() and t.path and os.path.exists(t.path):
+                img, _how = self._load_icon_string(src + ',0', t)
+                if img is not None:
+                    pic = img.convert('RGBA').resize((42, 42), Image.LANCZOS)
+        if pic is None and t.path and os.path.exists(t.path):
             nm, _e = core.shell_icon_image(t.path)
             if nm is not None:
-                pic = nm.convert('RGBA').resize((40, 40), Image.LANCZOS)
-                data = pic.tobytes('raw', 'RGBA')
-                qimg = QtGui.QImage(data, 40, 40, 40 * 4,
-                                    QtGui.QImage.Format.Format_RGBA8888).copy()
-                pm = QtGui.QPixmap.fromImage(qimg)
+                pic = nm.convert('RGBA').resize((42, 42), Image.LANCZOS)
+        return pic
+
+    def _blank_tile_pixmap(self):
+        """包里没有、程序也拿不到图标：画个空板，别让这一格看着像没加载完"""
+        pm = QtGui.QPixmap(42, 42)
+        pm.fill(QtCore.Qt.GlobalColor.transparent)
+        p = QtGui.QPainter(pm)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+        p.setPen(QtCore.Qt.PenStyle.NoPen)
+        p.setBrush(QtGui.QBrush(QtGui.QColor('#262f3e')))
+        p.drawRoundedRect(1, 1, 40, 40, 9, 9)
+        p.end()
+        return pm
+
+    def _icon_from_pil(self, pic, color):
+        """后台算好的 PIL 图 → 带状态小圆点的 QIcon（这一步必须在界面线程做）"""
+        pm = QtGui.QPixmap()
+        if pic is not None:
+            data = pic.convert('RGBA').tobytes('raw', 'RGBA')
+            qimg = QtGui.QImage(data, pic.width, pic.height, pic.width * 4,
+                                QtGui.QImage.Format.Format_RGBA8888).copy()
+            pm = QtGui.QPixmap.fromImage(qimg)
         if pm.isNull():
-            # 包里没有、程序也拿不到图标：画个空板，别让这一格看着像没加载完
-            pm = QtGui.QPixmap(42, 42)
-            pm.fill(QtCore.Qt.GlobalColor.transparent)
-            p = QtGui.QPainter(pm)
-            p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
-            p.setPen(QtCore.Qt.PenStyle.NoPen)
-            p.setBrush(QtGui.QBrush(QtGui.QColor('#262f3e')))
-            p.drawRoundedRect(1, 1, 40, 40, 9, 9)
-            p.end()
-        if color is None:
-            color = '#6b7288' if not ico else '#8ba0c8'
+            pm = self._blank_tile_pixmap()
         return self._badge(pm, color)
 
     def _tile_tip(self, t, kind_text, status, reason, live=''):
@@ -658,27 +745,104 @@ class MainWindow(QtWidgets.QMainWindow):
                 % (t.label, kind_text or self._kind_text(t, self._members(t)),
                    t.icon_name, cur, status, reason))
 
-    def _refresh_statuses(self, pack_name):
+    def _collect_tiles(self, pack_name, rows):
+        """后台线程：把每一格的图、状态、提示都算好，界面只负责贴上去"""
         icons = packs.pack_icons(pack_name) if pack_name else {}
-        for i in range(self.grid.count()):
-            item = self.grid.item(i)
-            t = self._target_of_item(item)
+        out = []
+        for key, kind_text in rows:
+            t = self._target_of_key(key)
             if not t:
                 continue
             ico = self._pick_icon_file(t, icons, pack_name)
             text, color = self._status_of(t, ico)
-            item.setData(QtCore.Qt.ItemDataRole.UserRole + 2, text)
-            item.setIcon(self._tile_icon(t, icons, pack_name, color))
+            pic = self._tile_image(t, icons, pack_name)
             try:
                 live = self._live_icon_string(t) or ''
             except Exception:       # noqa: BLE001
                 live = ''
-            item.setToolTip(self._tile_tip(
-                t, item.data(QtCore.Qt.ItemDataRole.UserRole + 1), text,
-                self._status_reason(t, ico, pack_name, icons), live))
-        # 刚应用/重新扫描完，系统里的图标值可能变了，顺手把预览也刷一遍
-        if self.grid.count() and self.selected_targets():
-            self.on_preview()
+            out.append((key, text, color, pic,
+                        self._tile_tip(t, kind_text, text,
+                                       self._status_reason(t, ico, pack_name, icons), live)))
+        return out
+
+    def _refresh_statuses(self, pack_name):
+        """图标墙刷新放到后台算：二十来格要读图标、解 PE 资源，以前全压界面线程，一刷就假死"""
+        rows = []
+        for i in range(self.grid.count()):
+            item = self.grid.item(i)
+            rows.append((item.data(QtCore.Qt.ItemDataRole.UserRole),
+                         item.data(QtCore.Qt.ItemDataRole.UserRole + 1)))
+        if not rows:
+            return
+        self._snap_seq = getattr(self, '_snap_seq', 0) + 1
+        seq = self._snap_seq
+
+        def work(log=None):
+            return self._collect_tiles(pack_name, rows)
+
+        def done(result):
+            # 期间又刷过一次，这次的结果已经过期，直接丢掉
+            if result is None or seq != getattr(self, '_snap_seq', seq):
+                return
+            by_key = {}
+            for i in range(self.grid.count()):
+                it = self.grid.item(i)
+                by_key[it.data(QtCore.Qt.ItemDataRole.UserRole)] = it
+            for key, text, color, pic, tip in result:
+                item = by_key.get(key)
+                if item is None:
+                    continue
+                item.setData(QtCore.Qt.ItemDataRole.UserRole + 2, text)
+                item.setIcon(self._icon_from_pil(pic, color))
+                item.setToolTip(tip)
+            # 刚应用/重新扫描完，系统里的图标值可能变了，顺手把预览也刷一遍
+            if self.grid.count() and self.selected_targets():
+                self.on_preview()
+
+        self._start(work, done, busy=False)
+
+    def _sync_lnk_icons(self):
+        """后台批量读桌面快捷方式的图标值：一次 PowerShell 读全，别让界面自己开机子"""
+        if getattr(self, '_lnk_syncing', False) or not self.isVisible():
+            return
+        files = []
+        for t in self.targets:
+            if t.kind != 'desktop':
+                continue
+            f = t.extra.get('file') or ''
+            if f.lower().endswith('.lnk') and os.path.exists(f):
+                files.append(f)
+        if not files:
+            return
+        self._lnk_syncing = True
+
+        def work(log=None):
+            return T.read_lnk_icons(files)
+
+        def done(res):
+            self._lnk_syncing = False
+            if not res:
+                return
+            changed = False
+            for f, icon in res.items():
+                try:
+                    mtime = os.path.getmtime(f)
+                except OSError:
+                    mtime = 0
+                old = self._lnk_cache.get(f)
+                if old is None or old[0] != mtime or old[1] != icon:
+                    changed = True
+                self._lnk_cache[f] = (mtime, icon)
+            for t in self.targets:
+                f = t.extra.get('file') or ''
+                if f in res:
+                    t.extra['current'] = res[f]
+            if changed:
+                sel = self.selected_targets()
+                if len(sel) == 1 and self._live_icon_string(sel[0]) != self._pv_key:
+                    self.on_preview()
+
+        self._start(work, done, busy=False)
 
     def _in_system(self, t, ico):
         """系统里现在是不是就是这张图（重启程序后也能认出来，不只靠刚应用的标记）"""
@@ -863,24 +1027,18 @@ class MainWindow(QtWidgets.QMainWindow):
         return ''
 
     def _lnk_icon_live(self, t):
-        """快捷方式当前写的 IconLocation；文件没动就吃缓存，动了才重新读"""
+        """快捷方式当前写的 IconLocation；只用缓存
+
+        以前这里每次都去起一个 PowerShell 读回来，而它被 1.5 秒的定时器和整墙刷新调用，
+        于是一边读一边卡。现在值由 _sync_lnk_icons 在后台批量取，这里纯查表
+        """
         f = t.extra.get('file') or ''
         if not f or not os.path.exists(f):
             return t.extra.get('current') or ''
-        try:
-            mtime = os.path.getmtime(f)
-        except OSError:
-            mtime = 0
         hit = self._lnk_cache.get(f)
-        if hit and hit[0] == mtime:
+        if hit:
             return hit[1]
-        try:
-            icon = T.read_lnk_icon(f) or ''
-        except Exception:       # noqa: BLE001
-            icon = t.extra.get('current') or ''
-        self._lnk_cache[f] = (mtime, icon)
-        t.extra['current'] = icon
-        return icon
+        return t.extra.get('current') or ''
 
     @staticmethod
     def _split_icon(icon):
@@ -994,11 +1152,15 @@ class MainWindow(QtWidgets.QMainWindow):
                 return
 
         # 一键修改：不再弹确认框。停靠栏真要写、而且 Nexus 正在跑，就顺带重启它刷新图标
-        restart = bool(plan['dock']) and T.nexus_alive()
+        # 探活要起 PowerShell，放到后台线程里做，点按钮时窗口不跟着卡
+        dock_planned = bool(plan['dock'])
         self.write_log('一键修改：%s；停靠栏 %d 项、快捷方式 %d 个、系统图标 %d 项'
                        % (scope, len(plan['dock']), len(plan['lnk']), len(plan.get('sys') or [])))
 
         def work(log=None):
+            restart = dock_planned and T.nexus_alive()
+            if restart:
+                log('Nexus 正在运行，改完自动关掉再拉起')
             # 整包应用 = 这套包说了算：以前单项插过的图挪到 custom\旧图标，不再拦住
             return A.apply_pack(pack_name, self.targets, only, log=log, restart=restart,
                                 drop_custom=True)
@@ -1212,7 +1374,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---------- 页签 ----------
     def open_cursors(self):
-        self.tabs.setCurrentWidget(self.cursor_page)
+        self._ensure_cursor_page()
+        self.tabs.setCurrentWidget(self._cursor_host)
         self.cursor_page.refresh()
         self.showNormal()
         self.raise_()
