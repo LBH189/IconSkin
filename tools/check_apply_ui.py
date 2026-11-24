@@ -12,7 +12,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from iconskin import packs
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _fixture import ensure_pack, wait_for
+from _fixture import ensure_custom, wait_for
 from iconskin.app import MainWindow, QSS
 from main import _install_zh
 
@@ -25,7 +25,7 @@ ROLE_STATE = QtCore.Qt.ItemDataRole.UserRole + 2
 
 
 def main():
-    packs.ensure_starter()
+    packs.custom_dir()
     app = QtWidgets.QApplication([])
     _install_zh(app)
     app.setStyleSheet(QSS)
@@ -39,9 +39,8 @@ def main():
         state['ok' if cond else 'fail'] += 1
 
     def run():
-        win.reload_packs(ensure_pack())
         wait_for(lambda: win.grid.count() > 0)
-        pack_name = win.current_pack()
+        name = ensure_custom(win.targets)
 
         check('主按钮叫「一键修改」', win.btn_apply.text() == '一键修改', win.btn_apply.text())
         check('左侧是图标墙（并排的格子）', win.grid.count() > 0,
@@ -65,21 +64,21 @@ def main():
 
         # 三态
         idx, target = None, None
-        icons = packs.pack_icons(pack_name)
         for i in range(win.grid.count()):
             t = win._target_of_item(win.grid.item(i))
-            if t and packs.find_icon(icons, t.icon_name):
+            if t and packs.custom_icon(t) and t.icon_name == name:
                 idx, target = i, t
                 break
         check('找到有图标的格子', idx is not None)
         if idx is not None:
             item = win.grid.item(idx)
-            win._refresh_statuses(pack_name)
-            wait_for(lambda: item.data(ROLE_STATE) == '已生成', 4000)
-            check('未写入时显示「已生成」', item.data(ROLE_STATE) == '已生成',
-                  item.data(ROLE_STATE))
+            win._refresh_statuses()
+            wait_for(lambda: item.data(ROLE_STATE) in ('已生成', '已写入'), 4000)
+            # 本机若已经把这张写进系统，状态直接从「已写入」起步；两种都算对
+            check('有图的项目状态是「已生成」或「已写入」',
+                  item.data(ROLE_STATE) in ('已生成', '已写入'), item.data(ROLE_STATE))
             target.applied = True
-            win._refresh_statuses(pack_name)
+            win._refresh_statuses()
             wait_for(lambda: item.data(ROLE_STATE) == '已写入', 4000)
             check('写入后显示「已写入」', item.data(ROLE_STATE) == '已写入',
                   item.data(ROLE_STATE))
@@ -90,7 +89,7 @@ def main():
                   '来源' in tip and '图标名' in tip and '状态' in tip,
                   tip.splitlines()[1:4])
             target.applied = False
-            win._refresh_statuses(pack_name)
+            win._refresh_statuses()
 
         # 点一格，右边就出预览
         win.grid.setCurrentRow(2)

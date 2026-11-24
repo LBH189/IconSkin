@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
-"""自检用：程序已经不带现成图标包了，测试跑之前先凑一套出来。
+"""自检用：程序已经不带现成图标包了，测试跑之前先让某一项「自己换过图」。
 
-有包就直接用第一套；没有就建「我的图标」，把 custom 目录里已经换过的 ico 拷进去
-（自检要的是「这一项在包里有图」这个前提，用哪张图无所谓）。
+custom 里已经有 ico 就直接用；没有就从程序自带的系统图标抄一张过去。
 """
 import os
 import shutil
@@ -11,8 +10,6 @@ import time
 from iconskin import packs
 
 from PySide6 import QtWidgets
-
-NAME = '我的图标'
 
 
 def wait_for(cond, timeout=3000):
@@ -31,17 +28,38 @@ def wait_for(cond, timeout=3000):
     return bool(cond())
 
 
-def ensure_pack():
-    found = [p['name'] for p in packs.list_packs()]
-    if found:
-        return found[0]
-    packs.create_pack(NAME, 'logo')
-    dest = packs.pack_path(NAME)
-    for f in os.listdir(packs.custom_dir()):
-        if not f.lower().endswith('.ico'):
+def _sample_ico():
+    """随便找一张能用的 ico 当样本"""
+    d = packs.custom_dir()
+    for f in sorted(os.listdir(d)):
+        if f.lower().endswith('.ico'):
+            return os.path.join(d, f)
+    for f in sorted(os.listdir(packs.asset_path('sysicons'))):
+        if f.lower().endswith('.ico'):
+            return packs.asset_path(os.path.join('sysicons', f))
+    return ''
+
+
+def ensure_custom(targets, name=None):
+    """保证有一项目己换过图标，返回那一项的名字（图标名）"""
+    name = name or '微信'
+    for t in targets:
+        if t.kind == 'system':
             continue
-        shutil.copy2(os.path.join(packs.custom_dir(), f), os.path.join(dest, f))
-        stem = os.path.splitext(f)[0]
-        packs.add_item_to_meta(NAME, {'name': stem, 'label': stem, 'style': 'logo',
-                                      'from': '自检'})
-    return NAME
+        path = packs.custom_icon_path(t)
+        if path and os.path.exists(path):
+            return t.icon_name
+    src = _sample_ico()
+    if not src:
+        raise RuntimeError('找不到可当样本的 ico')
+    for t in targets:
+        if t.kind == 'system' or t.icon_name != name:
+            continue
+        shutil.copy2(src, packs.custom_icon_path(t))
+        return t.icon_name
+    for t in targets:
+        if t.kind == 'system':
+            continue
+        shutil.copy2(src, packs.custom_icon_path(t))
+        return t.icon_name
+    raise RuntimeError('没有可换图的目标')

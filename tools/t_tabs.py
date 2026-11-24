@@ -7,7 +7,7 @@ import sys
 home = os.path.join(os.environ['TEMP'], 'iconhome_ui3')
 if not os.path.isdir(home):
     os.makedirs(home)
-src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'starterpacks')
+src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets')
 if os.path.isdir(src):
     for n in os.listdir(src):
         d = os.path.join(home, 'packs', n)

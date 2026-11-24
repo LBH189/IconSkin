@@ -1,10 +1,10 @@
 ; 图标皮肤 IconSkin 安装程序脚本
 ; 用 Inno Setup 6 编译：ISCC.exe tools\installer.iss
-; 产物：发布\IconSkin-Setup-1.0.7.exe
+; 产物：发布\IconSkin-Setup-<版本>.exe
 
 #define MyAppName "图标皮肤"
 #define MyAppExeName "IconSkin.exe"
-#define MyAppVersion "1.0.7"
+#define MyAppVersion "1.0.9"
 #define MyAppPublisher "LBH189"
 #define MyAppURL "https://github.com/LBH189/IconSkin"
 
@@ -59,6 +59,6 @@ Name: "{autoprograms}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstall
 Filename: "{app}\{#MyAppExeName}"; Description: "立刻运行{#MyAppName}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; 运行数据跟着安装目录走，卸载就一起清掉；想留图标包请先拷出去
-Type: filesandordirs; Name: "{app}\packs"
+; 自换的图标和备份跟着安装目录走，卸载就一起清掉；想留请先拷出去
+Type: filesandordirs; Name: "{app}\custom"
 Type: filesandordirs; Name: "{app}\backups"

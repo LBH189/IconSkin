@@ -199,7 +199,7 @@ def load_dock_targets():
             path = gv('%dPath%d' % (d, i), '') or ''
             icon = gv('%dIconPath%d' % (d, i), '') or ''
             icon_name = gv('%dIconName%d' % (d, i), '') or ''
-            # 系统项（开始菜单 / 回收站）也收进来，图标来自图标包，不读 exe
+            # 系统项（开始菜单 / 回收站）也收进来，图标靠自己换的，不读 exe
             system = ''
             label_plain = label.strip()
             if label_plain in ('开始菜单', 'Start Menu'):
@@ -874,7 +874,7 @@ def load_system_targets():
 
 
 def fallback_icon(t):
-    """图标包里没有同名图标时，系统图标用程序自带的那套顶上"""
+    """这一项没换过图时，系统图标用程序自带的那套顶上"""
     if t.kind != 'system':
         return ''
     from . import packs
@@ -882,42 +882,15 @@ def fallback_icon(t):
     return p if os.path.exists(p) else ''
 
 
-def _is_custom_icon(pack_name, icon_name):
-    """这一项在包里是不是被手动指定过（拖图 / 从图标库里挑）"""
-    if not pack_name:
-        return False
-    from . import packs as P
-    try:
-        meta = P.read_meta(pack_name)
-    except Exception:      # noqa: BLE001
-        return False
-    for it in (meta.get('items') or []):
-        if it.get('name') == icon_name and it.get('custom'):
-            return True
-    return False
-
-
-def system_icon_path(t, icons, pack_name=None):
-    """系统图标用哪张图。
-
-    这一族五张得一个样，所以默认用自带那套统一图标；
-    包里五张齐全（有人特意画了一整族），或者这一项自己拖过图，才用包里的。
-    """
+def system_icon_path(t):
+    """系统图标用哪张图：自己拖过图就用自己那张，否则用程序自带那套统一图标"""
     if t.kind != 'system':
         return ''
     from . import packs
-    p = packs.find_icon(icons, t.icon_name)
-    if p and (_is_custom_icon(pack_name, t.icon_name) or system_set_complete(icons)):
+    p = packs.custom_icon_path(t)
+    if os.path.exists(p):
         return p
     return fallback_icon(t)
-
-
-def system_set_complete(icons):
-    """图标包里是不是有一整族系统图标"""
-    if not icons:
-        return False
-    from . import packs
-    return all(packs.find_icon(icons, x[1]) for x in SYSTEM_ICONS)
 
 
 # ---------- 开始菜单：给「图标库」补全用 ----------

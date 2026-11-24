@@ -13,7 +13,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from iconskin import apply as A
 from iconskin import packs
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _fixture import ensure_pack
+from _fixture import ensure_custom
 from iconskin import targets as T
 from iconskin.app import MainWindow, QSS
 from main import _install_zh
@@ -23,7 +23,7 @@ total = []
 
 
 def main():
-    packs.ensure_starter()
+    packs.custom_dir()
     app = QtWidgets.QApplication([])
     _install_zh(app)
     app.setStyleSheet(QSS)
@@ -36,7 +36,7 @@ def main():
         print(('  OK  ' if cond else '  ×   ') + name + (' ｜ ' + str(extra) if extra else ''))
         ok['n' if cond else 'bad'] += 1
 
-    def fake_apply(pack, items, only=None, log=None, restart=True, **kw):
+    def fake_apply(items, only=None, log=None, restart=True, backup_first=True, **kw):
         calls.append(restart)
         total.append(restart)
         if log:
@@ -45,8 +45,8 @@ def main():
                 'lnk_denied': 0, 'backup': None}
 
     def run():
-        A.apply_pack = fake_apply
-        win.reload_packs(ensure_pack())
+        A.apply_custom = fake_apply
+        ensure_custom(win.targets)
         QtWidgets.QApplication.processEvents()
 
         def click_and_wait():
@@ -66,7 +66,7 @@ def main():
         click_and_wait()
         check('Nexus 在跑 → restart=True', calls and calls[-1] is True, calls)
 
-        check('两次点击只调两次 apply_pack', len(total) == 2, total)
+        check('两次点击只调两次写入', len(total) == 2, total)
         log = [l for l in win.log.toPlainText().splitlines() if '一键修改' in l]
         check('日志写了本次会改多少项', bool(log), log[-1] if log else '（空）')
 

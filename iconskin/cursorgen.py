@@ -13,7 +13,7 @@ from PIL import Image
 from . import cursors
 from . import packs
 
-# 图片扩展名只认一份，和图标包那边保持一致，免得两边越走越偏
+# 图片扩展名只认一份（packs 里的），免得两边越走越偏
 IMG_EXTS = packs.IMAGE_EXTS
 SIZES = (32, 48, 64)
 is_image = packs.is_image

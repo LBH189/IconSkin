@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """图标皮肤 IconSkin —— 图形界面（Qt 版）。
 
-把软件图标抠成透明底，生成图标包，并一键替换到 Nexus 停靠栏和桌面快捷方式。
+把软件图标抠成透明底，换到 Nexus 停靠栏、桌面和系统图标上。
 """
 from . import __version__
 import gc
@@ -16,7 +16,6 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from . import apply as A
 from . import core
 from . import fixup
-from . import libs
 from . import packs
 from . import targets as T
 from .jobs import Job
@@ -74,7 +73,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self.setWindowIcon(QtGui.QIcon(icon))
 
         self.targets = []
-        self.pack_list = []
         self.jobs = []
         self.link_groups = {}
         # 参数一动就重画预览：稍微延时合并连续拖动
@@ -85,7 +83,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pil_cache = _LimCache(256)  # (key, 图标值) -> 42×42 的 PIL 图，后台算、界面贴
         self._trimmed = False
         self._pv_key = None         # 上一次画出来的图标值，用来判断系统里有没有变
-        self._lib_autofill_done = False   # 本次运行是否已按本机程序补过图标包
         self._lnk_cache = _LimCache(512)  # 快捷方式文件 -> (改动时间, IconLocation)
         # 这一项在别处被改（资源管理器、Nexus）时，预览自己跟上
         self._live_timer = QtCore.QTimer(self)
@@ -99,7 +96,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._lnk_timer.timeout.connect(self._sync_lnk_icons)
         self._lnk_timer.start()
 
-        # 界面状态记忆：窗口位置、上次用的图标包、关闭窗口时是收托盘还是退出
+        # 界面状态记忆：窗口位置、关闭窗口时是收托盘还是退出
         self.settings = QtCore.QSettings('IconSkin', 'IconSkin')
         self._quitting = False
         self.close_to_tray = self.settings.value('ui/close_to_tray', True, type=bool)
@@ -161,19 +158,14 @@ class MainWindow(QtWidgets.QMainWindow):
         head.addWidget(self.btn_apply)
         root.addLayout(head)
 
-        # 图标包工具条
+        # 工具条：换过几项、重新扫描、按名字筛
         bar = QtWidgets.QHBoxLayout()
-        bar.addWidget(QtWidgets.QLabel('图标包'))
-        self.cb_pack = QtWidgets.QComboBox()
-        self.cb_pack.setMinimumWidth(150)
-        self.cb_pack.currentTextChanged.connect(self._on_pack_changed)
-        bar.addWidget(self.cb_pack)
         b_scan = QtWidgets.QPushButton('重新扫描')
         b_scan.clicked.connect(self.scan_targets)
         bar.addWidget(b_scan)
-        self.lbl_pack = QtWidgets.QLabel('')
-        self.lbl_pack.setObjectName('muted')
-        bar.addWidget(self.lbl_pack)
+        self.lbl_stat = QtWidgets.QLabel('')
+        self.lbl_stat.setObjectName('muted')
+        bar.addWidget(self.lbl_stat)
         bar.addStretch(1)
         self.filter = QtWidgets.QLineEdit()
         self.filter.setPlaceholderText('筛选名称 …')
@@ -357,7 +349,6 @@ class MainWindow(QtWidgets.QMainWindow):
     def _save_ui_state(self):
         try:
             self.settings.setValue('ui/geometry', self.saveGeometry())
-            self.settings.setValue('ui/last_pack', self.current_pack() or '')
         except Exception:       # noqa: BLE001
             pass
 
@@ -417,7 +408,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # 从托盘 / 最小化回来时缓存已经清空了，重新画一遍格子
         if getattr(self, '_trimmed', False) and self.targets:
             self._trimmed = False
-            QtCore.QTimer.singleShot(0, lambda: self._refresh_statuses(self.current_pack()))
+            QtCore.QTimer.singleShot(0, self._refresh_statuses)
 
     # ---------- 日志 ----------
     def write_log(self, msg):
@@ -488,122 +479,21 @@ class MainWindow(QtWidgets.QMainWindow):
             item.setData(QtCore.Qt.ItemDataRole.UserRole + 1, self._kind_text(t, partners))
         self.grid.blockSignals(False)
         self.write_log('扫描完成：%d 个目标' % len(self.targets))
+        self._refresh_statuses()
         self._log_data_dir()
         if paired_groups:
             self.write_log('已自动对接 %d 组软件路径与快捷方式（同组共用一张图标）'
                            % len(paired_groups))
-        self.reload_packs()
-        # 装完就能用：扫到的程序，四套包里没有对应图标的，按自家图标现算一套
-        QtCore.QTimer.singleShot(400, self._autofill_library)
         # 桌面快捷方式的图标值一次批量读回来，后面所有地方都只用缓存
         QtCore.QTimer.singleShot(800, self._sync_lnk_icons)
 
-    # ---------- 按本机程序补齐图标库 ----------
-    def _library_logos(self):
-        """从本机程序自己的 exe/快捷方式里取图标，凑成 {图标名: 图}"""
-        logos = {}
-        for t in self.targets:
-            if t.kind == 'system' or t.extra.get('system'):
-                continue
-            name = (t.icon_name or '').strip()
-            if not name or name in logos:
-                continue
-            src = T.icon_source(t.path) if t.path else ''
-            img = None
-            if src and os.path.exists(src):
-                img, _note = core.extract_best_icon(src)
-                if img is None:
-                    img, _err = core.shell_icon_image(src)
-            if img is None and t.path and os.path.exists(t.path):
-                img, _err = core.shell_icon_image(t.path)
-            if img is not None:
-                logos[name] = img
-        # 开始菜单里的程序也算「他电脑上的软件」：名字和已收到的不重复才补
-        taken = {packs._norm(n) for n in logos}
-        for sm in T.start_menu_links():
-            name = sm['name']
-            if packs._norm(name) in taken:
-                continue
-            src = T.icon_source(sm['target']) if sm.get('target') else ''
-            iconloc = (sm.get('icon') or '').split(',')[0].strip()
-            if not (src and os.path.exists(src)):
-                src = iconloc if iconloc and os.path.exists(iconloc) else ''
-            img = None
-            if src:
-                img, _note = core.extract_best_icon(src)
-                if img is None:
-                    img, _err = core.shell_icon_image(src)
-            if img is not None:
-                logos[name] = img
-                taken.add(packs._norm(name))
-        return logos
+    # ---------- 换过几项 ----------
+    def _custom_count(self):
+        return sum(1 for t in self.targets if packs.custom_icon(t))
 
-    def _autofill_library(self, manual=False):
-        if self._lib_autofill_done and not manual:
-            return
-        if not packs.list_packs():
-            # 程序不带现成图标包，这套「按本机程序补齐」也就不跑了
-            return
-        self._lib_autofill_done = True
-
-        def work(log=None):
-            # 取图标要读一大堆 exe / 快捷方式，以前在界面线程拼完才开线程，开一次卡一次
-            logos = self._library_logos()
-            if not logos:
-                return None
-            return libs.build_from_logos(logos, log=log)
-
-        def done(added):
-            self._end_busy()
-            if added:
-                total = sum(added.values())
-                self.write_log('按本机程序补齐图标库：%s（共 %d 个）'
-                               % ('、'.join('%s +%d' % (k, v) for k, v in added.items()), total))
-                self.reload_packs(self.current_pack())
-            elif manual:
-                if added is None:
-                    self.write_log('没扫到能取图标的程序，先点「重新扫描」')
-                else:
-                    self.write_log('包里已经有本机这些程序的图标了，没有新增')
-
-        self._start(work, done)
-
-    # ---------- 图标包 ----------
-    def reload_packs(self, select=None):
-        self.pack_list = packs.list_packs()
-        names = [p['name'] for p in self.pack_list]
-        self.cb_pack.blockSignals(True)
-        self.cb_pack.clear()
-        self.cb_pack.addItems(names)
-        if select and select in names:
-            self.cb_pack.setCurrentText(select)
-        elif not select:
-            # 回到上次用的那套，省得每次启动都重新挑
-            saved = self.settings.value('ui/last_pack', '') if hasattr(self, 'settings') else ''
-            if saved in names:
-                self.cb_pack.setCurrentText(saved)
-        self.cb_pack.blockSignals(False)
-        if names:
-            self.cb_pack.setPlaceholderText('')
-        else:
-            self.cb_pack.setPlaceholderText('还没有图标包')
-        self._on_pack_changed(self.cb_pack.currentText())
-
-    def current_pack(self):
-        return self.cb_pack.currentText()
-
-    def _on_pack_changed(self, name):
-        if hasattr(self, 'settings'):
-            self.settings.setValue('ui/last_pack', name or '')
-        for p in self.pack_list:
-            if p['name'] == name:
-                self.lbl_pack.setText('%d 个图标 · %s' % (
-                    p['count'], packs.pack_kind(name)))
-                self._refresh_statuses(name)
-                return
-        self.lbl_pack.setText('')
-        # 没有包也要把格子里的图画出来（画的是系统里现在那张）
-        self._refresh_statuses('')
+    def _update_stat(self):
+        n = self._custom_count()
+        self.lbl_stat.setText('已换过 %d 项' % n if n else '还没换过图标：点一格，拖张图进去')
 
     def _log_data_dir(self):
         """数据放哪了：程序目录写不进去时明确告诉用户（不然用户找不到 packs / backups）"""
@@ -613,7 +503,7 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             prog = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         if os.path.normcase(root) != os.path.normcase(prog):
-            self.write_log('程序目录不可写，图标包和备份放在 %s' % root)
+            self.write_log('程序目录不可写，自换的图标和备份放在 %s' % root)
 
     def _kind_text(self, t, partners):
         """这一项从哪来：停靠栏 / 桌面 / 系统图标"""
@@ -648,14 +538,14 @@ class MainWindow(QtWidgets.QMainWindow):
             s = s[:17] + '…'
         return s or label
 
-    def _pick_icon_file(self, t, icons, pack_name):
-        """这一项在包里对应的 ico 文件（没有就空）"""
-        return (packs.custom_icon(t)
-                or (T.system_icon_path(t, icons, pack_name) if t.kind == 'system'
-                    else (packs.find_icon(icons, t.icon_name) if icons else None)))
+    def _pick_icon_file(self, t):
+        """这一项自己换过的那张 ico（没有就空）"""
+        if t.kind == 'system':
+            return T.system_icon_path(t)
+        return packs.custom_icon(t)
 
     def _badge(self, pixmap, color):
-        """图标右下角点个小圆点：绿＝系统里已经生效，蓝灰＝只在包里，暗＝还没有"""
+        """图标右下角点个小圆点：绿＝系统里已经生效，蓝灰＝只是存好了，暗＝还没有"""
         if pixmap.isNull():
             return QtGui.QIcon()
         pm = pixmap.copy()
@@ -690,11 +580,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pil_cache[key] = pic
         return pic
 
-    def _tile_image(self, t, icons, pack_name):
-        """格子上那张图（PIL）：系统现在用的 → 包里这张 → 程序自带 → None（画空板）"""
+    def _tile_image(self, t):
+        """格子上那张图（PIL）：系统现在用的 → 自己换过这张 → 程序自带 → None（画空板）"""
         pic = self._live_tile_image(t)
         if pic is None:
-            ico = self._pick_icon_file(t, icons, pack_name)
+            ico = self._pick_icon_file(t)
             if ico and os.path.exists(ico):
                 try:
                     with Image.open(ico) as im:
@@ -745,27 +635,26 @@ class MainWindow(QtWidgets.QMainWindow):
                 % (t.label, kind_text or self._kind_text(t, self._members(t)),
                    t.icon_name, cur, status, reason))
 
-    def _collect_tiles(self, pack_name, rows):
+    def _collect_tiles(self, rows):
         """后台线程：把每一格的图、状态、提示都算好，界面只负责贴上去"""
-        icons = packs.pack_icons(pack_name) if pack_name else {}
         out = []
         for key, kind_text in rows:
             t = self._target_of_key(key)
             if not t:
                 continue
-            ico = self._pick_icon_file(t, icons, pack_name)
+            ico = self._pick_icon_file(t)
             text, color = self._status_of(t, ico)
-            pic = self._tile_image(t, icons, pack_name)
+            pic = self._tile_image(t)
             try:
                 live = self._live_icon_string(t) or ''
             except Exception:       # noqa: BLE001
                 live = ''
             out.append((key, text, color, pic,
                         self._tile_tip(t, kind_text, text,
-                                       self._status_reason(t, ico, pack_name, icons), live)))
+                                       self._status_reason(t, ico), live)))
         return out
 
-    def _refresh_statuses(self, pack_name):
+    def _refresh_statuses(self):
         """图标墙刷新放到后台算：二十来格要读图标、解 PE 资源，以前全压界面线程，一刷就假死"""
         rows = []
         for i in range(self.grid.count()):
@@ -778,7 +667,7 @@ class MainWindow(QtWidgets.QMainWindow):
         seq = self._snap_seq
 
         def work(log=None):
-            return self._collect_tiles(pack_name, rows)
+            return self._collect_tiles(rows)
 
         def done(result):
             # 期间又刷过一次，这次的结果已经过期，直接丢掉
@@ -795,6 +684,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 item.setData(QtCore.Qt.ItemDataRole.UserRole + 2, text)
                 item.setIcon(self._icon_from_pil(pic, color))
                 item.setToolTip(tip)
+            self._update_stat()
             # 刚应用/重新扫描完，系统里的图标值可能变了，顺手把预览也刷一遍
             if self.grid.count() and self.selected_targets():
                 self.on_preview()
@@ -854,32 +744,23 @@ class MainWindow(QtWidgets.QMainWindow):
         base = os.path.normcase(cur.split(',')[0])
         return base == os.path.normcase(ico)
 
-    def _status_reason(self, t, ico, pack_name, icons):
+    def _status_reason(self, t, ico):
         """鼠标停在「状态」上看：为什么是这个状态"""
         base = ''
         builtin = bool(ico) and 'sysicons' in os.path.normcase(ico)
         if ico and self._in_system(t, ico):
-            base = ('已经写进系统了\n包内文件：%s\n停靠栏要 Nexus 重启后才刷新；'
+            base = ('已经写进系统了\n图标文件：%s\n停靠栏要 Nexus 重启后才刷新；'
                     '桌面按 F5 或重启资源管理器就变' % os.path.basename(ico))
         elif ico and builtin:
             if t.kind == 'system':
-                base = ('系统图标统一用程序自带这一套（五项同一画法），免得和包里的单张图标混搭\n'
+                base = ('系统图标用程序自带这一套（五项同一画法）\n'
                         '文件：%s\n'
-                        '想换成包里的：包里把这五项都放齐，就会整体改用包里的' % os.path.basename(ico))
-            else:
-                base = ('包里没有这张，用程序自带的系统图标顶上\n文件：%s\n'
-                        '点「一键修改」才会写进系统' % os.path.basename(ico))
+                        '想换：点这一格拖张图进来' % os.path.basename(ico))
         elif ico:
-            base = ('图标已经在包里，还没写进系统\n包内文件：%s\n'
+            base = ('图已经存好，还没写进系统\n图标文件：%s\n'
                     '点「一键修改」才会真正生效' % os.path.basename(ico))
-        elif not pack_name:
-            base = '现在还没有图标包：把图拖进右栏虚线框，换好第一项会自动建一套「我的图标」'
-        elif not icons:
-            base = ('「%s」还是空包\n把 png / jpg / ico 拖进右栏的虚线框，现做一张'
-                    % pack_name)
         else:
-            base = ('「%s」里没有名为「%s」的图标\n把图拖进右栏的虚线框，或右键这一格「选本机图片或 ico…」'
-                    % (pack_name, t.icon_name))
+            base = '这一项还是程序自带图标\n把图拖进右栏的虚线框，或右键这一格「选本机图片或 ico…」'
         if getattr(t, 'writable', True) is False:
             base += ('\n注意：这条快捷方式在公共桌面，普通权限改不动，'
                      '应用失败时可以点提示里的「以管理员身份重启」')
@@ -993,20 +874,20 @@ class MainWindow(QtWidgets.QMainWindow):
         if t.kind == 'system':
             img, err = core.shell_icon_image(T.system_shell_path(t))
             if img is not None:
-                self.lbl_note.setText('「%s」没套自定义图标，现在显示的是 Windows 默认图标'
+                self.lbl_note.setText('「%s」现在用系统默认图标'
                                       % t.icon_name)
             return img
         src = T.icon_source(t.path) if t.path else ''
         if src and os.path.exists(src):
             img, how = self._load_icon_string(src + ',0', t)
             if img is not None:
-                self.lbl_note.setText('「%s」没套自定义图标，现在显示的是程序自带的图标（%s）'
+                self.lbl_note.setText('「%s」系统里还是它自带的图标（%s）'
                                       % (t.label, how))
             return img
         if t.path and os.path.exists(t.path):
             img, _err = core.shell_icon_image(t.path)
             if img is not None:
-                self.lbl_note.setText('「%s」没套自定义图标，显示的是它本来那张图标' % t.label)
+                self.lbl_note.setText('「%s」显示的是它本来那张图标' % t.label)
             return img
         return None
 
@@ -1119,12 +1000,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---------- 应用 / 还原 ----------
     def on_apply(self):
-        pack_name = self.current_pack()
-        if not pack_name:
+        if not self._custom_count():
             QtWidgets.QMessageBox.information(
-                self, '还没有图标包',
-                '这套程序不带现成图标包。\n先把图拖到某一格右边的虚线框（或右键那一格「选本机图片或 ico…」），'
-                '换好第一项后会自动建一套「我的图标」，再点「一键修改」就按包里现有的图标整体套用。')
+                self, '还没换过图标',
+                '先在左边点一格，把图拖进右边的虚线框（或右键那一格「选本机图片或 ico…」），'
+                '换好以后点「一键修改」，换过的那几项一次写进停靠栏、桌面和系统图标。')
             return
         sel = self.selected_targets()
         only = None
@@ -1140,16 +1020,12 @@ class MainWindow(QtWidgets.QMainWindow):
             scope = '选中的 %d 项' % len(sel)
             if len(only) > len(sel):
                 scope += '（连同同一程序的其它入口，共 %d 项）' % len(only)
-        plan = A.plan_apply(pack_name, self.targets, only)
+        plan = A.plan_apply(self.targets, only)
         if plan['total'] == 0 and not plan['blocked']:
-            has_dock_only = bool(plan['dock'])
-            if not has_dock_only:
-                msg = ['「%s」没有可写的图标：' % pack_name]
-                if plan['missing']:
-                    msg.append('· 包里没有对应图标 %d 项：%s'
-                               % (len(plan['missing']), '、'.join(plan['missing'][:8])))
-                QtWidgets.QMessageBox.information(self, '没有可写的项', '\n'.join(msg))
-                return
+            QtWidgets.QMessageBox.information(
+                self, '没有可写的项',
+                '选中的这几项都还没换过图标。\n先点一格，把图拖进右边的虚线框，再点「一键修改」。')
+            return
 
         # 一键修改：不再弹确认框。停靠栏真要写、而且 Nexus 正在跑，就顺带重启它刷新图标
         # 探活要起 PowerShell，放到后台线程里做，点按钮时窗口不跟着卡
@@ -1161,9 +1037,7 @@ class MainWindow(QtWidgets.QMainWindow):
             restart = dock_planned and T.nexus_alive()
             if restart:
                 log('Nexus 正在运行，改完自动关掉再拉起')
-            # 整包应用 = 这套包说了算：以前单项插过的图挪到 custom\旧图标，不再拦住
-            return A.apply_pack(pack_name, self.targets, only, log=log, restart=restart,
-                                drop_custom=True)
+            return A.apply_custom(self.targets, only, log=log, restart=restart)
 
         def done(res):
             self._end_busy()
@@ -1173,7 +1047,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 if res['dock'] + res['lnk'] + res.get('sys', 0) == 0:
                     self.write_log('没有写出任何图标：先看下「状态」列是不是都写着未生成')
                 if res['missing']:
-                    self.write_log('包里没有对应图标：%s（可用「更改」逐项补）'
+                    self.write_log('这几项还没换过图标，跳过了：%s'
                                    % '、'.join(res['missing'][:10]))
                 if res.get('unverified'):
                     self.write_log('[警告] 这几项注册表回读不一致：%s'
@@ -1189,7 +1063,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         '再点一次「一键修改」，在弹出的 UAC 框里点「是」就行；\n'
                         '或者右键本程序「以管理员身份运行」后再应用。'
                         % res['lnk_denied'])
-            self._refresh_statuses(pack_name)
+            self._refresh_statuses()
 
         self._start(work, done)
 
@@ -1210,7 +1084,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.write_log('还原完成，有 %d 项没改回去：%s' % (len(res), '、'.join(res)))
             else:
                 self.write_log('已还原成程序自带图标')
-            self._refresh_statuses(self.current_pack())
+            self._refresh_statuses()
 
         self._start(work, done)
 
@@ -1222,7 +1096,7 @@ class MainWindow(QtWidgets.QMainWindow):
         ok = QtWidgets.QMessageBox.question(
             self, '一键修复白图标',
             '会做三件事：\n'
-            '1. 把指向丢失文件 / 序号越界的图标设置改正（当前包里有同名图标就用它，'
+            '1. 把指向丢失文件 / 序号越界的图标设置改正（这一项你自己换过图就用那张，'
             '没有就恢复程序自带图标）；\n'
             '2. 清掉系统的图标缓存并通知桌面刷新；\n'
             '3. 缓存被占用时会重启一次资源管理器（任务栏会闪一下）。\n\n'
@@ -1230,17 +1104,16 @@ class MainWindow(QtWidgets.QMainWindow):
         if ok != QtWidgets.QMessageBox.StandardButton.Yes:
             return
 
-        pack_name = self.current_pack()
 
         def work(log=None):
-            res = fixup.repair(self.targets, pack_name, log=log)
+            res = fixup.repair(self.targets, log=log)
             return res
 
         def done(res):
             self._end_busy()
             if res.get('unresolved'):
                 self.write_log('还有 %d 项修不了，请看上面日志：' % len(res['unresolved']))
-            self._refresh_statuses(self.current_pack())
+            self._refresh_statuses()
 
         self._start(work, done)
 
@@ -1300,26 +1173,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self._apply_image_to(t, path)
 
     def _apply_image_to(self, t, path):
-        pack_name = self.current_pack()
-        if not pack_name:
-            # 程序不带现成图标包：第一次换图时就地建一套「我的图标」
-            packs.create_pack('我的图标', 'logo')
-            pack_name = '我的图标'
-            self.reload_packs(pack_name)
         params = self.current_params()
 
         def work(log=None):
             img, note = image_to_icon(path, params)
             if img is None:
                 raise RuntimeError('读不出这张图：%s' % path)
-            # 图标库只读：这张图只给当前这项用，写进 custom 目录
+            # 这张图只给当前这一项用，写进 custom 目录
             core.save_icon(img, packs.custom_dir(), packs.custom_icon_stem(t))
             log('[更改] %s ← %s ｜ %s' % (t.label, os.path.basename(path), note))
-            return A.apply_pack(pack_name, [t], only_keys={t.key}, log=log)
+            return A.apply_custom([t], only_keys={t.key}, log=log)
 
         def done(res):
             self._end_busy()
-            self.reload_packs(pack_name)
             denied = int((res or {}).get('lnk_denied') or 0)
             wrote = int((res or {}).get('applied') or 0)
             if denied and not wrote:
@@ -1334,7 +1200,7 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 self.write_log('「%s」的图标已换成 %s（已转成多尺寸 ico 并写入）'
                                % (t.label, os.path.basename(path)))
-            self._refresh_statuses(pack_name)
+            self._refresh_statuses()
             self.on_preview()
 
         self.write_log('正在把 %s 转成图标并应用 …' % os.path.basename(path))
@@ -1368,7 +1234,7 @@ class MainWindow(QtWidgets.QMainWindow):
         def done(_res):
             self._end_busy()
             self.write_log('「%s」已换回程序自带图标' % t.label)
-            self._refresh_statuses(self.current_pack())
+            self._refresh_statuses()
 
         self._start(work, done)
 
@@ -1387,7 +1253,7 @@ def main():
     app.setStyleSheet(QSS)
     font = QtGui.QFont('Microsoft YaHei UI', 9)
     app.setFont(font)
-    packs.ensure_starter()
+    packs.custom_dir()
     win = MainWindow()
     win.show()
     app.exec()

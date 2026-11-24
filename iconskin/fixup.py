@@ -85,7 +85,7 @@ def diagnose(t):
     if not cur:
         img, _note = core.extract_best_icon(src)
         if img is None:
-            return 'no_exe_icon', '程序里没有图标资源，只能靠图标包补一个'
+            return 'no_exe_icon', '程序里没有图标资源，得自己拖张图进去'
 
     return 'ok', ''
 
@@ -103,22 +103,22 @@ def scan_issues(targets, log=None):
 
 
 # ---------- 修复 ----------
-def _pack_icon_for(t, icons, groups):
-    ico = packs.find_icon(icons, t.icon_name)
+def _custom_icon_for(t, groups):
+    """这一项（或同一程序的别的入口）自己换过的那张图"""
+    ico = packs.custom_icon(t)
     if ico:
         return ico
     key = T.exe_key(t)
     for other in (groups.get(key) or []):
-        ico = packs.find_icon(icons, other.icon_name)
+        ico = packs.custom_icon(other)
         if ico:
             return ico
     return None
 
 
-def repair(targets, pack_name=None, log=None, restart=True, clear_cache=True):
+def repair(targets, log=None, restart=True, clear_cache=True):
     """修掉所有能修的图标问题，然后清缓存。返回统计 dict"""
     log = log or (lambda msg: None)
-    icons = packs.pack_icons(pack_name) if pack_name else {}
     groups = T.link_groups(targets)
 
     dock_pairs, lnk_pairs, sys_pairs = [], [], []
@@ -129,12 +129,12 @@ def repair(targets, pack_name=None, log=None, restart=True, clear_cache=True):
         if code == 'ok':
             continue
         if t.kind == 'system':
-            ico = T.system_icon_path(t, icons)
+            ico = T.system_icon_path(t)
         else:
-            ico = _pack_icon_for(t, icons, groups) if icons else None
+            ico = _custom_icon_for(t, groups)
 
-        # 包里真有这张图时，无论目标有没有可读程序都能修
-        # （网址快捷方式、商店应用就是这种：没有 exe 可读，只能靠图标包）
+        # 自己换过图时，无论目标有没有可读程序都能修
+        # （网址快捷方式、商店应用就是这种：没有 exe 可读，只能靠自己那张图）
         if code in ('icon_missing', 'icon_index', 'no_exe_icon', 'icon_suffix') or (
                 code == 'target_missing' and ico):
             if t.kind == 'dock':
@@ -167,12 +167,12 @@ def repair(targets, pack_name=None, log=None, restart=True, clear_cache=True):
             t.extra['current'] = new_loc
             fixed.append(t.label)
             log('[修复] %s：%s → %s' % (
-                t.label, msg, '用图标包里的图标' if ico else '恢复程序自带图标'))
+                t.label, msg, '用你换的那张图' if ico else '恢复程序自带图标'))
         else:
             # 程序本身没了（网址快捷方式 / 商店应用 / 软件被卸载）：又没有图标可用
             hint = msg
             if code == 'target_missing':
-                hint += ('；在图标包里补一张同名图标（或点这行的「更改」拖动一张图）'
+                hint += ('；右键这一格拖一张图进来'
                          '就能换成真图标')
             unresolved.append((t.label, hint))
             log('[修不了] %s：%s' % (t.label, hint))

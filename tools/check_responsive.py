@@ -21,7 +21,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from iconskin import packs, targets as T
 from iconskin.app import MainWindow, QSS
-from _fixture import ensure_pack, wait_for
+from _fixture import ensure_custom, wait_for
 
 
 def rss_mb():
@@ -33,7 +33,7 @@ def rss_mb():
 
 
 def main():
-    packs.ensure_starter()
+    packs.custom_dir()
     app = QtWidgets.QApplication([])
     app.setStyleSheet(QSS)
     app.setFont(QtGui.QFont('Microsoft YaHei UI', 9))
@@ -51,7 +51,7 @@ def main():
 
     wait_for(lambda: bool(win.targets), 30000)
     idle()
-    win.reload_packs(ensure_pack())
+    ensure_custom(win.targets)
     wait_for(lambda: win.grid.count() > 0, 10000)
     idle()
 
@@ -78,7 +78,7 @@ def main():
     idle()
     t0 = time.time()
     for _ in range(3):
-        win._refresh_statuses(win.current_pack())
+        win._refresh_statuses()
         idle()
     cost = time.time() - t0
     probe.stop()
@@ -93,8 +93,8 @@ def main():
     # ---- 内存：反复刷新不涨 ----
     base = rss_mb()
     for i in range(6):
-        win.reload_packs(ensure_pack())
-        win._refresh_statuses(win.current_pack())
+        ensure_custom(win.targets)
+        win._refresh_statuses()
         idle()
         wait_for(lambda: True, 200)
     gc.collect()

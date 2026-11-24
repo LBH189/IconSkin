@@ -70,7 +70,7 @@ def _fix_lnk_mode(argv):
 def main():
     from PySide6 import QtGui, QtWidgets
 
-    packs.ensure_starter()
+    packs.custom_dir()
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     _install_zh(app)
     app.setStyleSheet(QSS)

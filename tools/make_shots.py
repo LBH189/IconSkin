@@ -20,7 +20,7 @@ OUT = os.path.join(ROOT, 'docs', 'screenshots')
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    packs.ensure_starter()
+    packs.custom_dir()
     app = QtWidgets.QApplication([])
     _install_zh(app)
     app.setStyleSheet(QSS)
