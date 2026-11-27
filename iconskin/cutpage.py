@@ -12,7 +12,7 @@ import time
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import core, packs
+from . import core, cursorgen, cursors, packs
 from .jobs import Job
 
 MAX_SIDE = 1600          # 再大就先缩到这个边，不然一下点上几秒界面像死了
@@ -474,7 +474,7 @@ class CutPage(QtWidgets.QWidget):
         box.setSpacing(1)
         t = QtWidgets.QLabel('抠图')
         t.setObjectName('title')
-        s = QtWidgets.QLabel('自动去底、点背景抠，拿画笔圈掉多余部分；抠好能直接设成图标，也能存成透明 PNG')
+        s = QtWidgets.QLabel('自动去底、点背景抠，拿画笔圈掉多余部分；抠好能直接设成图标或鼠标皮肤，也能存成透明 PNG')
         s.setObjectName('subtitle')
         box.addWidget(t)
         box.addWidget(s)
@@ -608,11 +608,18 @@ class CutPage(QtWidgets.QWidget):
         line.setObjectName('hline')
         v.addWidget(line)
 
-        v.addWidget(self._strong('设到哪个图标'))
+        v.addWidget(self._strong('设到图标或鼠标'))
         self.cb_target = QtWidgets.QComboBox()
         self.cb_target.setMinimumHeight(30)
         self.cb_target.setMaxVisibleItems(18)
         v.addWidget(self.cb_target)
+
+        self.btn_cursor = QtWidgets.QPushButton('设为鼠标皮肤 …')
+        self.btn_cursor.setObjectName('soft')
+        self.btn_cursor.setMinimumHeight(30)
+        self.btn_cursor.setToolTip('把抠好的图做成鼠标指针；点一下选要换哪个位置')
+        self.btn_cursor.clicked.connect(self.on_use_cursor)
+        v.addWidget(self.btn_cursor)
 
         self.lbl_info = QtWidgets.QLabel('还没有图片。打开一张，或直接拖进来。')
         self.lbl_info.setObjectName('muted')
@@ -661,6 +668,7 @@ class CutPage(QtWidgets.QWidget):
         self.btn_undo.setEnabled(bool(self._undo))
         self.btn_reset.setEnabled(has_img)
         self.btn_use.setEnabled(has_img and bool(self.cb_target.currentData()))
+        self.btn_cursor.setEnabled(has_img)
         self.btn_brush.setEnabled(has_img)
         self.btn_erase.setEnabled(has_img)
         self.btn_restore.setEnabled(has_img)
@@ -892,6 +900,40 @@ class CutPage(QtWidgets.QWidget):
             return
         self.win.tabs.setCurrentIndex(0)
         self.win._apply_image_to(t, tmp)
+
+    def on_use_cursor(self):
+        """把抠好的图直接当鼠标皮肤：先选位置，再写进系统"""
+        if self.work is None:
+            return
+        menu = QtWidgets.QMenu(self)
+        for slot, label, _keys in cursors.available_slots():
+            act = menu.addAction(label)
+            act.triggered.connect(
+                lambda _checked=False, s=slot: self._apply_cursor(s))
+        menu.exec(self.btn_cursor.mapToGlobal(
+            QtCore.QPoint(0, self.btn_cursor.height())))
+
+    def _apply_cursor(self, slot):
+        img = trim_image(self.work) if self.chk_trim.isChecked() else self.work
+        tmp = os.path.join(tempfile.gettempdir(),
+                           'IconSkin-cut-cur-%d.png' % int(time.time() * 100))
+        try:
+            img.save(tmp, 'PNG')
+            cur = cursorgen.convert(tmp, name='抠图-%s' % slot)
+            cursors.backup_current()
+            merged = cursors.stash_files({slot: cur}, '抠图')
+            n = cursors.apply_mapping(merged, '抠图')
+        except Exception as e:      # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self, '没换成鼠标皮肤', str(e))
+            return
+        label = next((l for s, l, _k in cursors.available_slots() if s == slot), slot)
+        self.win.write_log('「抠图」设为鼠标皮肤：%s（%d 个位置）' % (label, n))
+        page = self.win._ensure_cursor_page()
+        page.state = slot
+        page.refresh()
+        page.show_state(slot)
+        self.win.tabs.setCurrentWidget(self.win._cursor_host)
+        self.lbl_info.setText('已设为鼠标皮肤「%s」；不满意可在鼠标皮肤页「回到换之前」。' % label)
 
     # ---------- 下拉 ----------
     def refresh(self):
