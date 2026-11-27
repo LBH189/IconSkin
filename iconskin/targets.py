@@ -147,6 +147,64 @@ Set-Content -LiteralPath '{1}' -Value $t -Encoding UTF8
     return path
 
 
+def resolve_lnks(paths):
+    """一次 PowerShell 把一批快捷方式指向的程序解析出来，结果进缓存
+
+    一个个 resolve_lnk 是每次启动一个 PowerShell，二三十个快捷方式就是十几秒；
+    这里跟 read_lnk_icons 走同一套批量办法。
+    """
+    todo = []
+    for p in (paths or []):
+        if p and p.lower().endswith('.lnk') and p not in _LNK_CACHE:
+            todo.append(p)
+    if not todo:
+        return {}
+    tag = '%s_%s' % (os.getpid(), int(time.time() * 1000))
+    data_file = os.path.join(tempfile.gettempdir(), 'iconskin_targets_%s.json' % tag)
+    out_file = os.path.join(tempfile.gettempdir(), 'iconskin_targets_%s_out.json' % tag)
+    with open(data_file, 'w', encoding='utf-8') as fh:
+        json.dump(todo, fh, ensure_ascii=False)
+    script = r'''
+$j = Get-Content -LiteralPath '{0}' -Raw -Encoding UTF8 | ConvertFrom-Json
+$sh = New-Object -ComObject WScript.Shell
+$o = @{{}}
+foreach ($f in $j) {{
+  try {{
+    if (Test-Path -LiteralPath $f) {{
+      $s = $sh.CreateShortcut($f)
+      if ($s.TargetPath) {{ $o[$f] = [string]$s.TargetPath }}
+    }}
+  }} catch {{ }}
+}}
+$o | ConvertTo-Json -Depth 3 -Compress | Set-Content -LiteralPath '{1}' -Encoding UTF8
+'''.format(data_file, out_file)
+    got = {}
+    try:
+        run_ps(script)
+        if os.path.exists(out_file):
+            with open(out_file, 'r', encoding='utf-8-sig', errors='replace') as fh:
+                raw = fh.read().strip()
+            if raw:
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    got = data
+    except Exception:       # noqa: BLE001
+        got = {}
+    finally:
+        for p in (data_file, out_file):
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+    for lnk in todo:
+        target = (got.get(lnk) or '').strip()
+        if target and os.path.exists(target):
+            _LNK_CACHE[lnk] = target
+        else:
+            _LNK_CACHE[lnk] = lnk
+    return {k: v for k, v in _LNK_CACHE.items() if k in todo}
+
+
 def icon_source(path):
     """取图标时该读哪个文件：快捷方式先解析成目标 exe"""
     return resolve_lnk(path)
@@ -162,6 +220,10 @@ def exe_key(target):
 
 def link_groups(targets):
     """{exe 归一路径: [Target, ...]}，把停靠栏项和桌面快捷方式按程序路径自动对上"""
+    try:
+        resolve_lnks([t.path for t in targets if t.path])
+    except Exception:       # noqa: BLE001
+        pass
     groups = {}
     for t in targets:
         k = exe_key(t)

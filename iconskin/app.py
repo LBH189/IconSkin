@@ -63,6 +63,9 @@ def image_to_icon(path, params):
 
 
 class MainWindow(QtWidgets.QMainWindow):
+    # 后台扫描线程把进度发回来（跨线程走队列，界面不卡）
+    boot_prog = QtCore.Signal(float, str)
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle('图标皮肤 IconSkin v%s' % __version__)
@@ -82,6 +85,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self._src_cache = _LimCache(64)   # 目标 key -> (原图, 说明)，避免每拖一格都去读 exe
         self._pil_cache = _LimCache(256)  # (key, 图标值) -> 42×42 的 PIL 图，后台算、界面贴
         self._trimmed = False
+        # 启动加载卡片：由 main.py 塞进来，扫描一结束就淡出
+        self.boot = None
+        self._boot_over = False
+        # 扫描是整段后台活儿，中间没有里程碑：让进度自己慢慢爬，别一直定在一个数
+        self._boot_soft = 0.0
+        self._boot_timer = QtCore.QTimer(self)
+        self._boot_timer.setInterval(160)
+        self._boot_timer.timeout.connect(self._boot_creep)
+        self.boot_prog.connect(self._boot_step)
         self._pv_key = None         # 上一次画出来的图标值，用来判断系统里有没有变
         self._lnk_cache = _LimCache(512)  # 快捷方式文件 -> (改动时间, IconLocation)
         # 这一项在别处被改（资源管理器、Nexus）时，预览自己跟上
@@ -440,33 +452,79 @@ class MainWindow(QtWidgets.QMainWindow):
         self.pb.setRange(0, 100)
         self.pb.setValue(0)
 
+    # ---------- 启动加载卡片 ----------
+    def _boot_step(self, pct, text=None):
+        sp = getattr(self, 'boot', None)
+        if sp is not None and not self._boot_over:
+            self._boot_soft = max(self._boot_soft, float(pct))
+            sp.set_progress(pct, text)
+
+    def _boot_creep(self):
+        """没有新里程碑时，进度条自己往前挪，看起来一直在干活"""
+        if self._boot_over or self.boot is None:
+            self._boot_timer.stop()
+            return
+        if self._boot_soft < 0.94:
+            self._boot_soft = min(0.94, self._boot_soft + 0.008)
+            self.boot.set_progress(self._boot_soft)
+
+    def _boot_done(self):
+        if self._boot_over:
+            return
+        self._boot_over = True
+        self._boot_timer.stop()
+        sp = getattr(self, 'boot', None)
+        if sp is not None:
+            sp.set_progress(1.0, '准备就绪')
+            sp.finish()
+        reveal = getattr(self, 'reveal', None)
+        if reveal is not None:
+            reveal()
+
     # ---------- 扫描 ----------
     def scan_targets(self):
         if getattr(self, '_scanning', False):
             return
         self._scanning = True
         self.write_log('正在扫描停靠栏、桌面快捷方式和系统图标 …')
+        if self.boot is not None:
+            self._boot_timer.start()
+        self._boot_step(0.08, '正在读取停靠栏与桌面快捷方式 …')
 
         def work(log=None):
             # 系统图标放最前面：这几项数量固定，排在顶上才好找
-            return (T.load_system_targets() + T.load_dock_targets()
-                    + T.load_desktop_targets())
+            self.boot_prog.emit(0.18, '正在读取系统图标 …')
+            targets = T.load_system_targets()
+            self.boot_prog.emit(0.34, '正在读取停靠栏 …')
+            targets += T.load_dock_targets()
+            self.boot_prog.emit(0.5, '正在读取桌面快捷方式 …')
+            targets += T.load_desktop_targets()
+            self.boot_prog.emit(0.68, '正在对接快捷方式 …')
+            # 公共桌面的快捷方式普通权限改不动，先在这里探一遍：
+            # 以前放在界面线程里，二十来个文件加上解析目标程序，界面要僵十几秒
+            writable = {}
+            for t in targets:
+                if t.kind == 'desktop':
+                    f = t.extra.get('file', '')
+                    writable[t.key] = T.lnk_writable(f) if f else True
+            groups = T.link_groups(targets)      # 停靠栏 ↔ 桌面：按真实程序路径对接
+            self.boot_prog.emit(0.86, '正在排列图标墙 …')
+            return targets, writable, groups
 
         self._start(work, self._after_scan)
 
-    def _after_scan(self, targets):
+    def _after_scan(self, result):
         self._scanning = False
         self._end_busy()
-        self.targets = targets or []
+        self._boot_step(0.9, '正在排列图标墙 …')
+        targets, writable, groups = result if result else ([], {}, {})
+        self.targets = targets
         self._src_cache.clear()     # 重新扫描后程序路径可能变了
         self._pil_cache.clear()
-        # 桌面快捷方式有的写在公共桌面上，普通权限改不动，先探一下
         for t in self.targets:
             if t.kind == 'desktop':
-                f = t.extra.get('file', '')
-                t.writable = T.lnk_writable(f) if f else True
-        # 停靠栏项 ↔ 桌面快捷方式：按真实程序路径自动对接
-        self.link_groups = T.link_groups(self.targets)
+                t.writable = writable.get(t.key, True)
+        self.link_groups = groups
         self.grid.blockSignals(True)
         self.grid.clear()
         paired_groups = {k for k, v in self.link_groups.items() if len(v) > 1}
@@ -488,6 +546,7 @@ class MainWindow(QtWidgets.QMainWindow):
             item.setData(QtCore.Qt.ItemDataRole.UserRole + 1, self._kind_text(t, partners))
         self.grid.blockSignals(False)
         self.write_log('扫描完成：%d 个目标' % len(self.targets))
+        self._boot_step(0.8, '正在读取每格的图标 …')
         self._refresh_statuses()
         self._log_data_dir()
         if paired_groups:
@@ -673,6 +732,7 @@ class MainWindow(QtWidgets.QMainWindow):
             rows.append((item.data(QtCore.Qt.ItemDataRole.UserRole),
                          item.data(QtCore.Qt.ItemDataRole.UserRole + 1)))
         if not rows:
+            self._boot_done()
             return
         self._snap_seq = getattr(self, '_snap_seq', 0) + 1
         seq = self._snap_seq
@@ -699,6 +759,7 @@ class MainWindow(QtWidgets.QMainWindow):
             # 刚应用/重新扫描完，系统里的图标值可能变了，顺手把预览也刷一遍
             if self.grid.count() and self.selected_targets():
                 self.on_preview()
+            self._boot_done()
 
         self._start(work, done, busy=False)
 

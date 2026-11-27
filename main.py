@@ -5,8 +5,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from iconskin import packs
-from iconskin.app import MainWindow, QSS
+from iconskin import __version__, packs
+from iconskin.splash import Splash
 
 
 def _install_zh(app):
@@ -68,15 +68,33 @@ def _fix_lnk_mode(argv):
 
 
 def main():
-    from PySide6 import QtGui, QtWidgets
+    from PySide6 import QtCore, QtGui, QtWidgets
 
-    packs.custom_dir()
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     _install_zh(app)
-    app.setStyleSheet(QSS)
     app.setFont(QtGui.QFont('Microsoft YaHei UI', 9))
+    # 先把加载卡片亮出来，再建主窗口：读停靠栏、桌面和系统图标要好几秒，
+    # 这段时间以前是一片空白（双击之后像没反应）
+    splash = Splash(__version__, packs.asset_path('app.ico'))
+    splash.show()
+    app.processEvents()
+
+    # 主窗口那套要拉 PIL、psutil 一堆东西，卡片出来之后再导入，别让人先白等
+    from iconskin.app import MainWindow, QSS
+    packs.custom_dir()
+    app.setStyleSheet(QSS)
+
     win = MainWindow()
-    win.show()
+    win.boot = splash
+
+    def _reveal():
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
+    win.reveal = _reveal
+    # 万一扫描卡死，也不能一直只留一张卡片：兜底 25 秒后直接把窗口放出来
+    QtCore.QTimer.singleShot(25000, win._boot_done)
     sys.exit(app.exec())
 
 

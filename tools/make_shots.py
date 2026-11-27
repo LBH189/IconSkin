@@ -35,7 +35,18 @@ def main():
         win.grab().save(path)
         print('已保存', path, win.size().width(), win.size().height())
 
+    tries = [0]
+
+    def ready():
+        items = [win.grid.item(i) for i in range(win.grid.count())]
+        return bool(items) and all(not it.icon().isNull() for it in items)
+
     def step1():
+        # 图标是后台一格一格画上去的，没画完就截会是一片空白
+        tries[0] += 1
+        if not ready() and tries[0] < 60:
+            QtCore.QTimer.singleShot(500, step1)
+            return
         save('1-图标墙.png')
         # 点一个真正的程序（QQ 这类），右栏出这一项的预览和上传框
         row = 3
