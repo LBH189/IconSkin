@@ -143,6 +143,12 @@ class MainWindow(QtWidgets.QMainWindow):
         root.setSpacing(11)
         self.tabs.addTab(page, '图标')
 
+        try:
+            icon_scale = int(self.settings.value('ui/icon_scale', 100) or 100)
+        except (TypeError, ValueError):
+            icon_scale = 100
+        icon_scale = max(80, min(150, icon_scale))
+
         # ---- 抬头：图标 + 名字 + 版本，右边是主操作 ----
         head = QtWidgets.QHBoxLayout()
         head.setSpacing(12)
@@ -287,17 +293,39 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_note.setMinimumHeight(48)
         v.addWidget(self.lbl_note)
 
+        scale_row = QtWidgets.QHBoxLayout()
+        scale_row.setSpacing(6)
+        lb_scale = QtWidgets.QLabel('换出的图标大小')
+        lb_scale.setObjectName('muted')
+        scale_row.addWidget(lb_scale)
+        self.sl_icon_scale = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self.sl_icon_scale.setRange(80, 150)
+        self.sl_icon_scale.setSingleStep(2)
+        self.sl_icon_scale.setPageStep(10)
+        self.sl_icon_scale.setValue(icon_scale)
+        self.sl_icon_scale.setToolTip('调到 100% 是原来的留白；往右调，图标里的图案会变大')
+        scale_row.addWidget(self.sl_icon_scale, 1)
+        self.lbl_icon_scale = QtWidgets.QLabel('%d%%' % icon_scale)
+        self.lbl_icon_scale.setObjectName('statChip')
+        self.lbl_icon_scale.setFixedWidth(34)
+        scale_row.addWidget(self.lbl_icon_scale)
+        v.addLayout(scale_row)
+        self.sl_icon_scale.valueChanged.connect(self._on_icon_scale)
+
+        self.btn_resize = QtWidgets.QPushButton('按这个大小重做当前图标')
+        self.btn_resize.setObjectName('soft')
+        self.btn_resize.setFixedHeight(28)
+        self.btn_resize.setToolTip('把选中的这项已经换上的图，按上面的比例重新生成并写回桌面')
+        self.btn_resize.clicked.connect(self.on_resize_custom)
+        self.btn_resize.setEnabled(False)
+        v.addWidget(self.btn_resize)
+
         v.addSpacing(2)
         # 拖图换图标：什么格式都行，自动转成 ico
         self.upload = UploadBox()
         self.upload.files_dropped.connect(self.on_drop_icon)
         self.upload.clicked.connect(self.on_pick_icon)
         v.addWidget(self.upload)
-
-        self.lbl_tip = QtWidgets.QLabel('换的是左边选中的那一项')
-        self.lbl_tip.setObjectName('muted')
-        self.lbl_tip.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
-        v.addWidget(self.lbl_tip)
         v.addStretch(1)
         rp.addWidget(scroll, 1)
         split.addWidget(right_pane)
@@ -997,6 +1025,24 @@ class MainWindow(QtWidgets.QMainWindow):
     def selected_targets(self):
         return [t for t in (self._target_of_item(i) for i in self.grid.selectedItems()) if t]
 
+    def _on_icon_scale(self, value):
+        self.lbl_icon_scale.setText('%d%%' % value)
+        self.settings.setValue('ui/icon_scale', int(value))
+
+    def _custom_png_path(self, t):
+        return os.path.splitext(packs.custom_icon_path(t))[0] + '.png'
+
+    def _sync_resize_button(self, t=None):
+        if not hasattr(self, 'btn_resize'):
+            return
+        if t is None:
+            self.btn_resize.setEnabled(False)
+            return
+        png = self._custom_png_path(t)
+        ico = packs.custom_icon(t)
+        self.btn_resize.setEnabled(bool(ico and os.path.exists(ico))
+                                    or os.path.exists(png))
+
     def _apply_filter(self, text):
         text = text.strip().lower()
         for i in range(self.grid.count()):
@@ -1024,9 +1070,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self.lbl_note.setText('在左边点一格，就能给它换图')
             self._pv_key = None
             self._set_preview(Image.new('RGBA', (256, 256), (0, 0, 0, 0)))
+            self._sync_resize_button(None)
             return
         t = sel[0]
         self.lbl_sel.setText(t.label)
+        self._sync_resize_button(t)
         st, color = self._status_of(t, self._pick_icon_file(t))
         self.lbl_state.setText(st)
         self.lbl_state.setStyleSheet(
@@ -1392,53 +1440,90 @@ class MainWindow(QtWidgets.QMainWindow):
                 '换一张 png / jpg / webp 再试。' % os.path.basename(path))
             return
         params = self.current_params()
+        scale = self.sl_icon_scale.value() / 100.0
         # 一格背后常常是「停靠栏 + 桌面」两个入口：换图必须两个一起写，
         # 只写选中的那一个，桌面上就会一直是旧图标
         members = self._members(t) or [t]
         keys = {m.key for m in members}
 
         def work(log=None):
-            img, note = image_to_icon(path, params)
-            if img is None:
+            base, note = image_to_icon(path, params)
+            if base is None:
                 raise RuntimeError('读不出这张图：%s' % path)
-            # 这张图在 custom 目录里按程序名存一张，同程序的入口共用
-            core.save_icon(img, packs.custom_dir(), packs.custom_icon_stem(t))
+            stem = packs.custom_icon_stem(t)
+            ico = os.path.join(packs.custom_dir(), stem + '.ico')
+            # png 留的是 100% 底图，后面调大小都从它重算，不会越调越小
+            core.save_icon(base, packs.custom_dir(), stem)
+            if abs(scale - 1.0) > 0.001:
+                core.save_ico(core.scale_icon(base, scale), ico)
             log('[更改] %s ← %s ｜ %s' % (t.label, os.path.basename(path), note))
             return A.apply_custom(members, only_keys=keys, log=log)
 
-        def done(res):
-            self._end_busy()
-            res = res or {}
-            denied = int(res.get('lnk_denied') or 0)
-            wrote = int(res.get('applied') or 0)
-            if wrote:
-                self.write_log('「%s」写好了：停靠栏 %d 处、桌面快捷方式 %d 个、系统图标 %d 项'
-                               % (t.label, res.get('dock', 0), res.get('lnk', 0),
-                                  res.get('sys', 0)))
-            if denied:
-                self.write_log('「%s」的图片已经存成图标，但这条快捷方式在公共桌面（%s），'
-                               '没拿到管理员权限，桌面上还是旧图标'
-                               % (t.label, t.extra.get('file', '')))
-                box = QtWidgets.QMessageBox(self)
-                box.setWindowTitle('这项还没改到桌面上')
-                box.setText(
-                    '「%s」的快捷方式在 C:\\Users\\Public\\Desktop，普通权限写不进去。\n\n'
-                    '点「以管理员身份重启」，在新窗口里再拖一次就写进去了；\n'
-                    '或者这次 UAC 弹出来点「是」。' % t.label)
-                box.setStandardButtons(QtWidgets.QMessageBox.StandardButton.Yes
-                                       | QtWidgets.QMessageBox.StandardButton.No)
-                box.button(QtWidgets.QMessageBox.StandardButton.Yes).setText('以管理员身份重启')
-                box.button(QtWidgets.QMessageBox.StandardButton.No).setText('先算了')
-                if box.exec() == QtWidgets.QMessageBox.StandardButton.Yes:
-                    self.on_relaunch_admin()
-            else:
-                self.write_log('「%s」的图标已换成 %s（已转成多尺寸 ico 并写入）'
-                               % (t.label, os.path.basename(path)))
-            self._refresh_statuses()
-            self.on_preview()
-
         self.write_log('正在把 %s 转成图标并应用 …' % os.path.basename(path))
-        self._start(work, done)
+        self._start(work, lambda res, t=t: self._finish_custom(
+            t, res, '的图标已换成 %s（已转成多尺寸 ico 并写入）' % os.path.basename(path)))
+
+    def _finish_custom(self, t, res, success):
+        """换图 / 调大小共用的收尾：写日志、提示权限、刷新预览"""
+        self._end_busy()
+        res = res or {}
+        denied = int(res.get('lnk_denied') or 0)
+        wrote = int(res.get('applied') or 0)
+        if wrote:
+            self.write_log('「%s」写好了：停靠栏 %d 处、桌面快捷方式 %d 个、系统图标 %d 项'
+                           % (t.label, res.get('dock', 0), res.get('lnk', 0),
+                              res.get('sys', 0)))
+        if denied:
+            self.write_log('「%s」已经存成图标，但这条快捷方式在公共桌面（%s），'
+                           '没拿到管理员权限，桌面上还是旧图标'
+                           % (t.label, t.extra.get('file', '')))
+            box = QtWidgets.QMessageBox(self)
+            box.setWindowTitle('这项还没改到桌面上')
+            box.setText(
+                '「%s」的快捷方式在 C:\\Users\\Public\\Desktop，普通权限写不进去。\n\n'
+                '点「以管理员身份重启」，在新窗口里再操作一次就写进去了；\n'
+                '或者这次 UAC 弹出来点「是」。' % t.label)
+            box.setStandardButtons(QtWidgets.QMessageBox.StandardButton.Yes
+                                   | QtWidgets.QMessageBox.StandardButton.No)
+            box.button(QtWidgets.QMessageBox.StandardButton.Yes).setText('以管理员身份重启')
+            box.button(QtWidgets.QMessageBox.StandardButton.No).setText('先算了')
+            if box.exec() == QtWidgets.QMessageBox.StandardButton.Yes:
+                self.on_relaunch_admin()
+        else:
+            self.write_log('「%s」%s' % (t.label, success))
+        self._refresh_statuses()
+        self.on_preview()
+
+    def on_resize_custom(self):
+        """把选中的、已经换过的那张图按滑杆比例重做；png 底图留着不动"""
+        sel = self.selected_targets()
+        if not sel:
+            return
+        t = sel[0]
+        ico = packs.custom_icon_path(t)
+        png = self._custom_png_path(t)
+        if not os.path.exists(ico) and not os.path.exists(png):
+            self.write_log('「%s」还没有换过图，先拖一张图进去再调大小' % t.label)
+            return
+        scale = self.sl_icon_scale.value() / 100.0
+        pct = self.sl_icon_scale.value()
+        members = self._members(t) or [t]
+        keys = {m.key for m in members}
+
+        def work(log=None):
+            src = png if os.path.exists(png) else ico
+            with Image.open(src) as im:
+                im.load()
+                base = im.convert('RGBA')
+            if not os.path.exists(png):
+                base.save(png, 'PNG')
+            core.save_ico(core.scale_icon(base, scale), ico)
+            log('[大小] %s → %d%%' % (t.label, pct))
+            return A.apply_custom(members, only_keys=keys, log=log)
+
+        self.write_log('正在按 %d%% 重做「%s」的图标 …' % (pct, t.label))
+        self._start(work, lambda res, t=t: self._finish_custom(
+            t, res, '的图标大小已按 %d%% 重做并写回' % pct))
 
     def _on_tile_double(self, item):
         """双击一格：不用先去右边，直接弹选图框换这一格"""

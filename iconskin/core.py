@@ -450,6 +450,33 @@ def cut_image(img, p=None):
 
 
 # ==================== 三、导出 ====================
+def scale_icon(img, scale=1.0):
+    """把 256 图标里的图案放大 / 缩小；scale=1 保持原来的 5% 留白
+
+    scale>1 会裁掉一点四周把图案顶大，适合人像、竖图这种左右有透明边的图。
+    """
+    img = img.convert('RGBA')
+    bbox = img.getchannel('A').getbbox()
+    if bbox:
+        img = img.crop(bbox)
+    scale = max(0.5, min(2.0, float(scale)))
+    # 原尺寸的 5% 留白对应 scale=1；scale 越大，画布越小，图案占比越大
+    pad = ((1.1 / scale) - 1.0) / 2.0
+    side = max(1, int(max(img.size) * (1 + pad * 2)))
+    canvas = Image.new('RGBA', (side, side), (0, 0, 0, 0))
+    canvas.paste(img, ((side - img.size[0]) // 2, (side - img.size[1]) // 2), img)
+    return canvas.resize((256, 256), Image.LANCZOS)
+
+
+def save_ico(img, path):
+    """只写 ico（调大小的时候别覆盖原始 png 底图）"""
+    d = os.path.dirname(path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    img.convert('RGBA').save(path, 'ICO', sizes=ICO_SIZES)
+    return path
+
+
 def save_icon(img, out_dir, name):
     """保存 name.png + name.ico（七尺寸），返回 ico 路径"""
     os.makedirs(out_dir, exist_ok=True)

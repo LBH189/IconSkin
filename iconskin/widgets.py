@@ -96,7 +96,7 @@ class UploadBox(QtWidgets.QFrame):
         self.setObjectName('upload')
         self.setAcceptDrops(True)
         self.setCursor(QtGui.QCursor(QtCore.Qt.CursorShape.PointingHandCursor))
-        self.setMinimumHeight(116)
+        self.setMinimumHeight(100)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(10, 10, 10, 10)
         lay.setSpacing(3)

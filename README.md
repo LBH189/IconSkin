@@ -14,9 +14,9 @@
 
 ## 下载
 
-- `IconSkin-Setup-1.0.18.exe`：安装版，装到 `%LOCALAPPDATA%\Programs\IconSkin`，不弹 UAC
+- `IconSkin-Setup-1.0.19.exe`：安装版，装到 `%LOCALAPPDATA%\Programs\IconSkin`，不弹 UAC
 - `IconSkin.exe`：绿色单文件，双击即用
-- `IconSkin-source-1.0.18.zip`：源码，装好依赖后 `python main.py`
+- `IconSkin-source-1.0.19.zip`：源码，装好依赖后 `python main.py`
 
 ## 怎么用
 
@@ -30,6 +30,7 @@
 
 - **只上传图片**：拖进来就生效，自动转多尺寸 ico。
 - **图标墙**：一格一个程序，画系统现在那张图。
+- **图标大小**：换过的图标在右栏调 80–150%，竖图、人像能放大填满；调完点「重做当前图标」。
 - **一键修改**：一次写进停靠栏 + 桌面 + 系统图标；Nexus 在跑就自动重启。
 - **提权**：公共桌面快捷方式要先「以管理员身份重启」。
 - **白图标修复**：指向丢了、序号越界的改正，顺手清缓存。
