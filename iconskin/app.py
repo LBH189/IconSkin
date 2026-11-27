@@ -8,6 +8,7 @@ import gc
 import os
 import sys
 import time
+import weakref
 from collections import OrderedDict
 
 from PIL import Image
@@ -535,14 +536,21 @@ class MainWindow(QtWidgets.QMainWindow):
         job = Job(fn, *args)
         job.log.connect(self.write_log)
         job.done.connect(on_done)
-        job.done.connect(lambda _r, j=job: self.jobs.remove(j) if j in self.jobs else None)
-        job.finished.connect(job.deleteLater)
+        # 线程真正结束再摘掉，别在 done 里摘：done 是 run() 最后一行，
+        # 此时 QThread 还没完全停下，退出时会被销毁在跑线程上（0xC0000409）
+        ref = weakref.ref(job)
+        job.finished.connect(lambda ref=ref: self._forget_job(ref))
         self.jobs.append(job)
         if busy:
             self.pb.setVisible(True)
             self.pb.setRange(0, 0)          # 忙碌状态
         job.start()
         return job
+
+    def _forget_job(self, ref):
+        job = ref()
+        if job is not None and job in self.jobs:
+            self.jobs.remove(job)
 
     def _end_busy(self):
         self.pb.setRange(0, 100)

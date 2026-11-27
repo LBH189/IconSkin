@@ -3,6 +3,7 @@
 
 图和代码一起放在 docs/screenshots，GitHub 上直接能看到。
 """
+import math
 import os
 import sys
 import tempfile
@@ -51,6 +52,7 @@ def main():
         print('已保存', path, win.size().width(), win.size().height(), flush=True)
 
     tries = [0]
+    tries4 = [0]
 
     def ready():
         items = [win.grid.item(i) for i in range(win.grid.count())]
@@ -59,7 +61,7 @@ def main():
     def step1():
         # 图标是后台一格一格画上去的，没画完就截会是一片空白
         tries[0] += 1
-        if not ready() and tries[0] < 60:
+        if (not ready() or not win.targets) and tries[0] < 60:
             QtCore.QTimer.singleShot(500, step1)
             return
         save('1-图标墙.png')
@@ -86,6 +88,10 @@ def main():
         QtCore.QTimer.singleShot(900, step4)
 
     def step4():
+        tries4[0] += 1
+        if not win.targets and tries4[0] < 20:
+            QtCore.QTimer.singleShot(500, step4)
+            return
         page = win._ensure_cut_page()
         page.refresh()
         for i in range(page.cb_target.count()):
@@ -105,7 +111,28 @@ def main():
         QtCore.QTimer.singleShot(700, step5)
 
     def step5():
+        page = win.cut_page
+        page.btn_brush.setChecked(True)
+        page.on_brush_mode('erase')
+        page.sl_brush.setValue(24)
+        QtWidgets.QApplication.processEvents()
+        # 画一笔圈住右下角，截图里能直接看到“手动圈画”
+        cx, cy, rx, ry = 245, 450, 68, 58
+        pts = []
+        for i in range(25):
+            a = i * 2.0 * math.pi / 24
+            pts.append((int(cx + (rx + 7 * math.sin(3 * a)) * math.cos(a)),
+                        int(cy + (ry + 5 * math.cos(2 * a)) * math.sin(a))))
+        page.view._stroke = {'mode': 'erase', 'r': 20, 'points': pts}
+        target = page.view._target_rect()
+        ix, iy = pts[-1]
+        page.view._hover = QtCore.QPoint(
+            int(target.x() + (ix + 0.5) * target.width() / max(1, page.work.width)),
+            int(target.y() + (iy + 0.5) * target.height() / max(1, page.work.height)))
+        page.view.update()
+        QtWidgets.QApplication.processEvents()
         save('4-抠图.png')
+        page.view._stroke = None
         print('完成', flush=True)
         win._stop_jobs()
         app.quit()

@@ -8,7 +8,7 @@ import os
 import tempfile
 import time
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import core, packs
@@ -51,6 +51,54 @@ def wand_cut(img, xy, tol=24, soft=True, log=None):
     if core._opaque_ratio(out) < 0.03:
         return img, '这一下把图抠空了，已撤回'
     return out, '抠掉了点到的这块底（RGB %d, %d, %d）' % bg
+
+
+def brush_apply(img, src, mode, points, radius, feather=3):
+    """把一笔「画笔圈画」落到图上。
+
+    mode='erase' 擦掉圈住的地方；mode='restore' 从原图把圈住的地方找回来。
+    只在笔画附近裁一小块做蒙版，图画得再大也不拖慢。
+    """
+    if not points or img is None:
+        return img
+    img = img.convert('RGBA')
+    src = src.convert('RGBA')
+    if src.size != img.size:
+        src = src.resize(img.size, Image.LANCZOS)
+    r = max(1, int(radius))
+    xs = [int(p[0]) for p in points]
+    ys = [int(p[1]) for p in points]
+    pad = r + feather + 2
+    box = (max(0, min(xs) - pad), max(0, min(ys) - pad),
+           min(img.width, max(xs) + pad + 1), min(img.height, max(ys) + pad + 1))
+    if box[2] <= box[0] or box[3] <= box[1]:
+        return img
+    crop = img.crop(box)
+    w, h = crop.size
+    mask = Image.new('L', (w, h), 0)
+    d = ImageDraw.Draw(mask)
+    local = [(x - box[0], y - box[1]) for x, y in zip(xs, ys)]
+    if len(local) == 1:
+        d.ellipse((local[0][0] - r, local[0][1] - r,
+                   local[0][0] + r, local[0][1] + r), fill=255)
+    else:
+        d.line(local, fill=255, width=max(1, r * 2), joint='curve')
+        for x, y in (local[0], local[-1]):
+            d.ellipse((x - r, y - r, x + r, y + r), fill=255)
+    if feather:
+        mask = mask.filter(ImageFilter.GaussianBlur(feather))
+
+    if mode == 'restore':
+        out_crop = Image.composite(src.crop(box), crop, mask)
+    else:
+        alpha = ImageChops.multiply(crop.getchannel('A'),
+                                    ImageChops.invert(mask))
+        out_crop = crop.copy()
+        out_crop.putalpha(alpha)
+
+    out = img.copy()
+    out.paste(out_crop, box)
+    return out
 
 
 
@@ -163,8 +211,9 @@ def trim_image(img, pad=0.06):
 
 
 class CutView(QtWidgets.QWidget):
-    """画布：棋盘底 + 居中显示的图；点一下发出图上真实坐标"""
+    """画布：棋盘底 + 居中显示的图；点背景发坐标，开画笔后按住拖能圈画"""
     picked = QtCore.Signal(int, int)
+    strokeDone = QtCore.Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -176,6 +225,11 @@ class CutView(QtWidgets.QWidget):
         self._busy = False
         self._mark = None
         self._shot = self._make_checker()
+        self._brush = False
+        self._brush_mode = 'erase'
+        self._brush_size = 22
+        self._stroke = None
+        self._hover = None
 
     @staticmethod
     def _make_checker():
@@ -192,10 +246,22 @@ class CutView(QtWidgets.QWidget):
         self._pix = pix
         self._img_size = size
         self._mark = None
+        self._stroke = None
+        self.update()
+
+    def set_brush(self, on, mode='erase', size=22):
+        self._brush = bool(on)
+        self._brush_mode = mode
+        self._brush_size = max(6, int(size))
+        self._stroke = None
+        if not self._busy:
+            self.setCursor(QtGui.QCursor(QtCore.Qt.CursorShape.CrossCursor))
         self.update()
 
     def set_busy(self, on):
         self._busy = bool(on)
+        if self._busy:
+            self._stroke = None
         self.setCursor(QtGui.QCursor(QtCore.Qt.CursorShape.BusyCursor if on
                                      else QtCore.Qt.CursorShape.CrossCursor))
         self.update()
@@ -218,6 +284,8 @@ class CutView(QtWidgets.QWidget):
                 p.setPen(QtGui.QPen(QtGui.QColor('#4fd6a0'), 2))
                 p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
                 p.drawEllipse(QtCore.QPointF(cx, cy), 6, 6)
+            self._paint_stroke(p, target)
+            self._paint_hover(p, target)
         else:
             p.setPen(QtGui.QColor('#8a95a6'))
             f = p.font()
@@ -243,18 +311,115 @@ class CutView(QtWidgets.QWidget):
         return QtCore.QRect(area.x() + (area.width() - w2) // 2,
                             area.y() + (area.height() - h2) // 2, w2, h2)
 
+    def _to_image(self, pos):
+        r = self._target_rect()
+        if r.width() <= 0 or not r.contains(pos):
+            return None
+        x = int((pos.x() - r.x()) * self._img_size[0] / r.width())
+        y = int((pos.y() - r.y()) * self._img_size[1] / r.height())
+        x = max(0, min(self._img_size[0] - 1, x))
+        y = max(0, min(self._img_size[1] - 1, y))
+        return x, y
+
+    def _paint_stroke(self, p, target):
+        if not self._stroke or not self._img_size[0]:
+            return
+        pts = self._stroke['points']
+        r_img = max(1, self._stroke['r'])
+        r_disp = r_img * target.width() / float(max(1, self._img_size[0]))
+        if self._stroke['mode'] == 'restore':
+            color = QtGui.QColor(84, 214, 160, 88)
+        else:
+            color = QtGui.QColor(255, 105, 110, 82)
+        qpts = [QtCore.QPointF(
+            target.x() + (x + 0.5) * target.width() / max(1, self._img_size[0]),
+            target.y() + (y + 0.5) * target.height() / max(1, self._img_size[1]))
+            for x, y in pts]
+        pen = QtGui.QPen(color, max(1.0, r_disp * 2))
+        pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        if len(qpts) == 1:
+            p.setBrush(color)
+            p.setPen(QtCore.Qt.PenStyle.NoPen)
+            p.drawEllipse(qpts[0], r_disp, r_disp)
+        else:
+            path = QtGui.QPainterPath(qpts[0])
+            for pt in qpts[1:]:
+                path.lineTo(pt)
+            p.setPen(pen)
+            p.drawPath(path)
+
+    def _paint_hover(self, p, target):
+        if not self._brush or self._hover is None:
+            return
+        if not target.contains(self._hover):
+            return
+        if self._stroke:
+            r_disp = self._stroke['r'] * target.width() / float(max(1, self._img_size[0]))
+        else:
+            r_disp = self._brush_size / 2.0
+        color = (QtGui.QColor(84, 214, 160, 190)
+                 if self._brush_mode == 'restore'
+                 else QtGui.QColor(255, 120, 125, 190))
+        p.setPen(QtGui.QPen(color, 1.4))
+        p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        p.drawEllipse(QtCore.QPointF(self._hover), r_disp, r_disp)
+
     def mousePressEvent(self, event):
         if self._pix is None or self._pix.isNull() or self._busy:
             return
-        r = self._target_rect()
         pos = event.position().toPoint()
-        if not r.contains(pos) or r.width() <= 0 or r.height() <= 0:
+        pt = self._to_image(pos)
+        if pt is None:
             return
-        x = int((pos.x() - r.x()) * self._img_size[0] / r.width())
-        y = int((pos.y() - r.y()) * self._img_size[1] / r.height())
-        self._mark = (x, y)
+        if self._brush:
+            r = self._target_rect()
+            r_img = max(1, int(round(self._brush_size / 2.0
+                                     * self._img_size[0] / max(1, r.width()))))
+            self._stroke = {'mode': self._brush_mode, 'r': r_img, 'points': [pt]}
+            self._hover = pos
+            self.update()
+            return
+        self._mark = pt
         self.update()
-        self.picked.emit(x, y)
+        self.picked.emit(pt[0], pt[1])
+
+    def mouseMoveEvent(self, event):
+        pos = event.position().toPoint()
+        if self._stroke is not None:
+            pt = self._to_image(pos)
+            if pt is None:
+                return
+            last = self._stroke['points'][-1]
+            step = max(1, self._stroke['r'] // 2)
+            dx, dy = pt[0] - last[0], pt[1] - last[1]
+            dist = max(abs(dx), abs(dy))
+            if dist > step:
+                n = int(dist // step)
+                for i in range(1, n + 1):
+                    self._stroke['points'].append(
+                        (last[0] + int(dx * i / float(n + 1)),
+                         last[1] + int(dy * i / float(n + 1))))
+            self._stroke['points'].append(pt)
+            self.update()
+            return
+        self._hover = pos if self._brush else None
+        if self._brush:
+            self.update()
+
+    def mouseReleaseEvent(self, event):
+        if self._stroke is None:
+            return
+        stroke = self._stroke
+        self._stroke = None
+        self.update()
+        self.strokeDone.emit(stroke)
+
+    def leaveEvent(self, _e):
+        self._hover = None
+        self.update()
 
 
 class CutPage(QtWidgets.QWidget):
@@ -281,7 +446,7 @@ class CutPage(QtWidgets.QWidget):
         box.setSpacing(1)
         t = QtWidgets.QLabel('抠图')
         t.setObjectName('title')
-        s = QtWidgets.QLabel('去底色、留主体；抠好的图可以直接设成图标，也能存成透明 PNG')
+        s = QtWidgets.QLabel('自动去底、点背景抠，拿画笔圈掉多余部分；抠好能直接设成图标，也能存成透明 PNG')
         s.setObjectName('subtitle')
         box.addWidget(t)
         box.addWidget(s)
@@ -314,13 +479,55 @@ class CutPage(QtWidgets.QWidget):
         cl = QtWidgets.QVBoxLayout(canvas)
         cl.setContentsMargins(10, 10, 10, 10)
         cl.setSpacing(8)
+
+        bar = QtWidgets.QHBoxLayout()
+        bar.setSpacing(6)
+        self.btn_brush = QtWidgets.QPushButton('手动画笔')
+        self.btn_brush.setObjectName('pvchip')
+        self.btn_brush.setCheckable(True)
+        self.btn_brush.setMinimumHeight(26)
+        self.btn_brush.setToolTip('按住鼠标在图上拖，圈住要擦掉或要找回的地方')
+        self.btn_brush.toggled.connect(self.on_brush_toggle)
+        bar.addWidget(self.btn_brush)
+        self.btn_erase = QtWidgets.QPushButton('擦掉')
+        self.btn_erase.setObjectName('pvchip')
+        self.btn_erase.setCheckable(True)
+        self.btn_erase.setChecked(True)
+        self.btn_erase.setToolTip('把画笔圈住的地方擦成透明')
+        self.btn_erase.clicked.connect(lambda: self.on_brush_mode('erase'))
+        bar.addWidget(self.btn_erase)
+        self.btn_restore = QtWidgets.QPushButton('找回')
+        self.btn_restore.setObjectName('pvchip')
+        self.btn_restore.setCheckable(True)
+        self.btn_restore.setToolTip('把误擦掉的地方从原图找回来')
+        self.btn_restore.clicked.connect(lambda: self.on_brush_mode('restore'))
+        bar.addWidget(self.btn_restore)
+        bar.addSpacing(5)
+        lab = QtWidgets.QLabel('大小')
+        lab.setObjectName('muted')
+        bar.addWidget(lab)
+        self.sl_brush = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self.sl_brush.setRange(6, 90)
+        self.sl_brush.setValue(22)
+        self.sl_brush.setFixedWidth(92)
+        self.sl_brush.setToolTip('画笔大小；圈大块背景调大，修边角调小')
+        self.sl_brush.valueChanged.connect(self._on_brush_size)
+        bar.addWidget(self.sl_brush)
+        self.lbl_brush = QtWidgets.QLabel('22')
+        self.lbl_brush.setObjectName('muted')
+        self.lbl_brush.setFixedWidth(20)
+        bar.addWidget(self.lbl_brush)
+        bar.addStretch(1)
+        cl.addLayout(bar)
+
         self.view = CutView()
         self.view.picked.connect(self.on_picked)
+        self.view.strokeDone.connect(self.on_brush_stroke)
         cl.addWidget(self.view, 1)
-        tip = QtWidgets.QLabel('在图上点一下背景，就去掉相连的同色区域；换一处再点可以接着抠。')
-        tip.setObjectName('muted')
-        tip.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
-        cl.addWidget(tip)
+        self.tip = QtWidgets.QLabel('点一下背景＝抠掉相连的同色区域；开「手动画笔」后按住拖，圈住要处理的地方。')
+        self.tip.setObjectName('muted')
+        self.tip.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
+        cl.addWidget(self.tip)
         split.addWidget(canvas, 1)
 
         right = QtWidgets.QWidget()
@@ -387,7 +594,7 @@ class CutPage(QtWidgets.QWidget):
 
         tips = QtWidgets.QLabel('· 纯色底：直接点背景最快\n'
                                 '· 渐变 / 花底：先按「自动抠底」\n'
-                                '· 抠过头：点「撤销」退一步')
+                                '· 画笔：按住拖，圈住要擦 / 找回的地方')
         tips.setObjectName('muted')
         tips.setWordWrap(True)
         v.addWidget(tips)
@@ -407,7 +614,7 @@ class CutPage(QtWidgets.QWidget):
         v.addLayout(row2)
         rp.addWidget(card, 1)
 
-        hint = QtWidgets.QLabel('自动抠不干净就手动点；抠图不会改原图，随时能还原。')
+        hint = QtWidgets.QLabel('自动抠不干净就点背景或用手动画笔；抠图不会改原图，随时能还原。')
         hint.setObjectName('muted')
         hint.setWordWrap(True)
         rp.addWidget(hint)
@@ -426,6 +633,10 @@ class CutPage(QtWidgets.QWidget):
         self.btn_undo.setEnabled(bool(self._undo))
         self.btn_reset.setEnabled(has_img)
         self.btn_use.setEnabled(has_img and bool(self.cb_target.currentData()))
+        self.btn_brush.setEnabled(has_img)
+        self.btn_erase.setEnabled(has_img)
+        self.btn_restore.setEnabled(has_img)
+        self.sl_brush.setEnabled(has_img)
 
     # ---------- 载入 / 显示 ----------
     def load_file(self, path, quiet=False):
@@ -446,10 +657,13 @@ class CutPage(QtWidgets.QWidget):
         self.src = img
         self.work = img.copy()
         self._undo = []
+        if self.btn_brush.isChecked():
+            self.btn_brush.setChecked(False)
+        self.view.set_brush(False, 'erase', self.sl_brush.value())
         self._show()
         self._set_buttons(True)
         self.lbl_info.setText('%s%s' % (note + '；' if note else '',
-                                        '点「自动抠底」，或直接在图上点背景。'))
+                                        '点「自动抠底」，或直接在图上点背景；要精修就开「手动画笔」。'))
         return True
 
     def _show(self):
@@ -520,6 +734,56 @@ class CutPage(QtWidgets.QWidget):
     # ---------- 操作 ----------
     def _on_tol(self, value):
         self.lbl_tol.setText(str(value))
+
+    def on_brush_toggle(self, on):
+        if on:
+            if not self.btn_erase.isChecked() and not self.btn_restore.isChecked():
+                self.btn_erase.setChecked(True)
+            mode = 'erase' if self.btn_erase.isChecked() else 'restore'
+            self.view.set_brush(True, mode, self.sl_brush.value())
+            self.tip.setText('画笔：按住鼠标在图上拖，圈住要擦掉或要找回的地方；再点一次「手动画笔」切回点背景。')
+            self.lbl_info.setText('画笔已开：按住鼠标拖一圈，松开就生效。')
+        else:
+            self.view.set_brush(False, 'erase', self.sl_brush.value())
+            self.btn_erase.setChecked(False)
+            self.btn_restore.setChecked(False)
+            self.tip.setText('点一下背景＝抠掉相连的同色区域；开「手动画笔」后按住拖，圈住要处理的地方。')
+
+    def on_brush_mode(self, mode):
+        self.btn_erase.setChecked(mode == 'erase')
+        self.btn_restore.setChecked(mode == 'restore')
+        if not self.btn_brush.isChecked():
+            self.btn_brush.setChecked(True)
+        else:
+            self.view.set_brush(True, mode, self.sl_brush.value())
+        self.lbl_info.setText('画笔：%s模式，按住鼠标拖一圈。'
+                              % ('擦掉' if mode == 'erase' else '找回'))
+
+    def _on_brush_size(self, value):
+        self.lbl_brush.setText(str(value))
+        if self.btn_brush.isChecked():
+            self.view.set_brush(True, 'erase' if self.btn_erase.isChecked() else 'restore',
+                                value)
+
+    def on_brush_stroke(self, stroke):
+        if self.work is None or not stroke:
+            return
+        mode = stroke.get('mode')
+        self._push_undo()
+        try:
+            out = brush_apply(self.work, self.src, mode, stroke.get('points'),
+                              stroke.get('r'))
+        except Exception as e:       # noqa: BLE001
+            if self._undo:
+                self._undo.pop()
+            self.lbl_info.setText('画笔没生效：%s' % e)
+            return
+        self.work = out
+        self._show()
+        self.lbl_info.setText('画笔：%s了圈住的地方 ｜ 现在是 %d×%d'
+                              % ('找回' if mode == 'restore' else '擦掉',
+                                 out.width, out.height))
+        self._set_buttons(True)
 
     def on_open(self):
         path, _f = QtWidgets.QFileDialog.getOpenFileName(
