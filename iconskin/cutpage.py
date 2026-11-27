@@ -4,6 +4,7 @@
 算法还是 core 里那套（纯色泛洪 / 渐变泛洪），这里只是把参数交给用户：
 容差可以调，点哪块背景就抠哪块，抠完能撤销。
 """
+import math
 import os
 import tempfile
 import time
@@ -53,10 +54,28 @@ def wand_cut(img, xy, tol=24, soft=True, log=None):
     return out, '抠掉了点到的这块底（RGB %d, %d, %d）' % bg
 
 
+def stroke_is_closed(points, radius):
+    """笔画首尾靠得够近、围出的面积也够大，就当成「圈了一圈」"""
+    if not points or len(points) < 8:
+        return False
+    r = float(max(1, int(radius)))
+    x0, y0 = points[0]
+    x1, y1 = points[-1]
+    if math.hypot(x1 - x0, y1 - y0) > max(r * 2.0, 16.0):
+        return False
+    area = 0.0
+    for i, (xa, ya) in enumerate(points):
+        xb, yb = points[(i + 1) % len(points)]
+        area += xa * yb - xb * ya
+    area = abs(area) / 2.0
+    return area >= max(320.0, (r * 2.5) ** 2)
+
+
 def brush_apply(img, src, mode, points, radius, feather=3):
     """把一笔「画笔圈画」落到图上。
 
-    mode='erase' 擦掉圈住的地方；mode='restore' 从原图把圈住的地方找回来。
+    mode='erase' 擦掉画过的地方；mode='restore' 从原图找回来。
+    首尾合拢的笔画会填满圈住的一片，没合拢就按笔画宽度擦一条。
     只在笔画附近裁一小块做蒙版，图画得再大也不拖慢。
     """
     if not points or img is None:
@@ -66,6 +85,7 @@ def brush_apply(img, src, mode, points, radius, feather=3):
     if src.size != img.size:
         src = src.resize(img.size, Image.LANCZOS)
     r = max(1, int(radius))
+    closed = stroke_is_closed(points, r)
     xs = [int(p[0]) for p in points]
     ys = [int(p[1]) for p in points]
     pad = r + feather + 2
@@ -82,6 +102,8 @@ def brush_apply(img, src, mode, points, radius, feather=3):
         d.ellipse((local[0][0] - r, local[0][1] - r,
                    local[0][0] + r, local[0][1] + r), fill=255)
     else:
+        if closed:
+            d.polygon(local, fill=255)
         d.line(local, fill=255, width=max(1, r * 2), joint='curve')
         for x, y in (local[0], local[-1]):
             d.ellipse((x - r, y - r, x + r, y + r), fill=255)
@@ -338,6 +360,12 @@ class CutView(QtWidgets.QWidget):
         pen = QtGui.QPen(color, max(1.0, r_disp * 2))
         pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
+        if len(qpts) > 2 and stroke_is_closed(pts, r_img):
+            fill = QtGui.QColor(color)
+            fill.setAlpha(46)
+            poly = QtGui.QPainterPath()
+            poly.addPolygon(QtGui.QPolygonF(qpts))
+            p.fillPath(poly, fill)
         p.setPen(pen)
         p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
         if len(qpts) == 1:
@@ -594,7 +622,7 @@ class CutPage(QtWidgets.QWidget):
 
         tips = QtWidgets.QLabel('· 纯色底：直接点背景最快\n'
                                 '· 渐变 / 花底：先按「自动抠底」\n'
-                                '· 画笔：按住拖，圈住要擦 / 找回的地方')
+                                '· 画笔：画过擦一条；圈一圈，圈住的一片都擦')
         tips.setObjectName('muted')
         tips.setWordWrap(True)
         v.addWidget(tips)
@@ -614,7 +642,7 @@ class CutPage(QtWidgets.QWidget):
         v.addLayout(row2)
         rp.addWidget(card, 1)
 
-        hint = QtWidgets.QLabel('自动抠不干净就点背景或用手动画笔；抠图不会改原图，随时能还原。')
+        hint = QtWidgets.QLabel('自动抠不干净就点背景，或开手动画笔擦一条 / 圈一圈；抠图不会改原图，随时能还原。')
         hint.setObjectName('muted')
         hint.setWordWrap(True)
         rp.addWidget(hint)
@@ -741,8 +769,8 @@ class CutPage(QtWidgets.QWidget):
                 self.btn_erase.setChecked(True)
             mode = 'erase' if self.btn_erase.isChecked() else 'restore'
             self.view.set_brush(True, mode, self.sl_brush.value())
-            self.tip.setText('画笔：按住鼠标在图上拖，圈住要擦掉或要找回的地方；再点一次「手动画笔」切回点背景。')
-            self.lbl_info.setText('画笔已开：按住鼠标拖一圈，松开就生效。')
+            self.tip.setText('画笔：画过擦一条；想成片擦掉，就按住拖一圈，首尾合上再松手。再点一次「手动画笔」切回点背景。')
+            self.lbl_info.setText('画笔已开：画一笔擦一条；圈一圈，松开后圈住的一片都擦掉。')
         else:
             self.view.set_brush(False, 'erase', self.sl_brush.value())
             self.btn_erase.setChecked(False)
@@ -756,8 +784,10 @@ class CutPage(QtWidgets.QWidget):
             self.btn_brush.setChecked(True)
         else:
             self.view.set_brush(True, mode, self.sl_brush.value())
-        self.lbl_info.setText('画笔：%s模式，按住鼠标拖一圈。'
-                              % ('擦掉' if mode == 'erase' else '找回'))
+        if mode == 'restore':
+            self.lbl_info.setText('画笔：找回模式。画过找一条；圈一圈，圈住的一片一起找回。')
+        else:
+            self.lbl_info.setText('画笔：擦掉模式。画过擦一条；圈一圈，圈住的一片一起擦掉。')
 
     def _on_brush_size(self, value):
         self.lbl_brush.setText(str(value))
@@ -780,9 +810,13 @@ class CutPage(QtWidgets.QWidget):
             return
         self.work = out
         self._show()
-        self.lbl_info.setText('画笔：%s了圈住的地方 ｜ 现在是 %d×%d'
+        if stroke_is_closed(stroke.get('points'), stroke.get('r')):
+            where = '圈住的一片'
+        else:
+            where = '画过的一条'
+        self.lbl_info.setText('画笔：%s了%s ｜ 现在是 %d×%d'
                               % ('找回' if mode == 'restore' else '擦掉',
-                                 out.width, out.height))
+                                 where, out.width, out.height))
         self._set_buttons(True)
 
     def on_open(self):
