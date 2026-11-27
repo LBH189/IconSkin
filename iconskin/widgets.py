@@ -9,16 +9,14 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import packs
 
-DROP_EXTS = packs.IMAGE_EXTS + ('.ico',)
-
-
 def drop_paths(event):
     """拖放事件里那些本机存在的图片 / ico 路径"""
     md = event.mimeData()
     if not md.hasUrls():
         return []
     return [p for p in (u.toLocalFile() for u in md.urls())
-            if p and os.path.isfile(p) and p.lower().endswith(DROP_EXTS)]
+            if p and os.path.isfile(p)
+            and (p.lower().endswith('.ico') or packs.is_image(p))]
 
 class TargetGrid(QtWidgets.QListWidget):
     """图标墙：一格一个程序，图标并排铺开。
@@ -103,17 +101,17 @@ class UploadBox(QtWidgets.QFrame):
         lay.setContentsMargins(8, 6, 8, 6)
         lay.setSpacing(3)
         lay.addStretch(1)
-        self.lbl_main = QtWidgets.QLabel('在此处上传图片')
+        self.lbl_main = QtWidgets.QLabel('把图片拖到这里')
         self.lbl_main.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
         self.lbl_main.setObjectName('dropMain')
         lay.addWidget(self.lbl_main)
-        self.lbl_hint = QtWidgets.QLabel('png / jpg / gif / webp / ico 都行，自动转 ico')
+        self.lbl_hint = QtWidgets.QLabel('png / jpg / webp / gif / bmp 都行\n不用转 ico，自动转成多种尺寸')
         self.lbl_hint.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
         self.lbl_hint.setWordWrap(True)
         self.lbl_hint.setObjectName('dropHint')
         lay.addWidget(self.lbl_hint)
         lay.addStretch(1)
-        self.setToolTip('拖一张图进来，或点一下选图；换的是左侧选中的那一项')
+        self.setToolTip('图片什么格式都行，不用先转 ico；换的是左侧选中的那一项')
 
     def dragEnterEvent(self, event):
         if drop_paths(event):

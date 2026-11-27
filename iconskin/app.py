@@ -1212,8 +1212,9 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         t = sel[0]
         path, _f = QtWidgets.QFileDialog.getOpenFileName(
-            self, '选一张图当「%s」的图标' % t.label, '',
-            '图片 (*.png *.jpg *.jpeg *.bmp *.webp *.gif *.ico);;所有文件 (*.*)')
+            self, '选一张图当「%s」的图标（不用转 ico）' % t.label, '',
+            '图片 (*.png *.jpg *.jpeg *.jfif *.bmp *.webp *.gif *.tif *.tiff *.ico);;'
+            '所有文件 (*.*)')
         if path:
             self._apply_image_to(t, path)
 
@@ -1238,13 +1239,21 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _change_from_file(self, t):
         path, _f = QtWidgets.QFileDialog.getOpenFileName(
-            self, '给「%s」换图标（png / jpg / ico 都行）' % t.label, '',
-            '图片 (*.png *.jpg *.jpeg *.bmp *.webp *.ico);;所有文件 (*.*)')
+            self, '给「%s」换图标（图片直接选，不用转 ico）' % t.label, '',
+            '图片 (*.png *.jpg *.jpeg *.jfif *.bmp *.webp *.gif *.tif *.tiff *.ico);;'
+            '所有文件 (*.*)')
         if not path:
             return
         self._apply_image_to(t, path)
 
     def _apply_image_to(self, t, path):
+        # 先确认这是张能读的图：选错文件时给句人话，别让后台线程抛出「读不出这张图」
+        if not packs.can_open_image(path):
+            QtWidgets.QMessageBox.warning(
+                self, '这张图打不开',
+                '「%s」读不出来，可能不是图片，或者文件损坏了。\n'
+                '换一张 png / jpg / webp 再试。' % os.path.basename(path))
+            return
         params = self.current_params()
         # 一格背后常常是「停靠栏 + 桌面」两个入口：换图必须两个一起写，
         # 只写选中的那一个，桌面上就会一直是旧图标

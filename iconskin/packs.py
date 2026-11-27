@@ -12,11 +12,29 @@ import time
 
 APP_NAME = 'IconSkin'
 
-IMAGE_EXTS = ('.png', '.jpg', '.jpeg', '.bmp', '.webp', '.gif', '.tiff')
+IMAGE_EXTS = ('.png', '.jpg', '.jpeg', '.jpe', '.jfif', '.bmp', '.webp', '.gif',
+              '.tif', '.tiff')
 
 
 def is_image(path):
-    return os.path.splitext(path)[1].lower() in IMAGE_EXTS
+    """能不能当图片用：常见后缀直接认，认不出的让 PIL 试一把
+
+    用户拖进来的图不该因为后缀奇怪就被拒；反过来把 exe 改成 .png 也读不出来。
+    """
+    if os.path.splitext(path)[1].lower() in IMAGE_EXTS:
+        return True
+    return can_open_image(path)
+
+
+def can_open_image(path):
+    """这张图现在读不读得出来（选错文件、文件坏了都返回 False）"""
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im.verify()
+        return True
+    except Exception:      # noqa: BLE001
+        return False
 
 
 def data_root():
