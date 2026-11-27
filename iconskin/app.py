@@ -129,79 +129,106 @@ class MainWindow(QtWidgets.QMainWindow):
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
         outer = QtWidgets.QVBoxLayout(central)
-        outer.setContentsMargins(8, 6, 8, 6)
-        outer.setSpacing(5)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
         self.tabs = QtWidgets.QTabWidget()
         outer.addWidget(self.tabs)
 
         page = QtWidgets.QWidget()
         root = QtWidgets.QVBoxLayout(page)
-        root.setContentsMargins(5, 3, 5, 0)
-        root.setSpacing(6)
+        root.setContentsMargins(18, 10, 18, 10)
+        root.setSpacing(11)
         self.tabs.addTab(page, '图标')
 
+        # ---- 抬头：图标 + 名字 + 版本，右边是主操作 ----
         head = QtWidgets.QHBoxLayout()
+        head.setSpacing(12)
+
+        logo = QtWidgets.QLabel()
+        logo.setObjectName('brandLogo')
+        logo.setFixedSize(40, 40)
+        logo.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        pm = QtGui.QPixmap(packs.asset_path('app.png'))
+        if pm.isNull():
+            pm = QtGui.QIcon(packs.asset_path('app.ico')).pixmap(36, 36)
+        logo.setPixmap(pm.scaled(38, 38, QtCore.Qt.AspectRatioMode.KeepAspectRatio,
+                                 QtCore.Qt.TransformationMode.SmoothTransformation))
+        head.addWidget(logo)
+
         title_box = QtWidgets.QVBoxLayout()
+        title_box.setSpacing(1)
+        trow = QtWidgets.QHBoxLayout()
+        trow.setSpacing(8)
         t = QtWidgets.QLabel('图标皮肤')
         t.setObjectName('title')
-        s = QtWidgets.QLabel('拖一张图进来变成图标，换到停靠栏、桌面和系统图标')
+        trow.addWidget(t, 0, QtCore.Qt.AlignmentFlag.AlignBottom)
+        self.lbl_ver = QtWidgets.QLabel('v%s' % __version__)
+        self.lbl_ver.setObjectName('verChip')
+        trow.addWidget(self.lbl_ver, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        trow.addStretch(1)
+        s = QtWidgets.QLabel('拖一张图，换掉停靠栏、桌面和系统图标')
         s.setObjectName('subtitle')
-        title_box.addWidget(t)
+        title_box.addLayout(trow)
         title_box.addWidget(s)
         head.addLayout(title_box)
         head.addStretch(1)
+
         self.btn_revert = QtWidgets.QPushButton('还原原图标')
         self.btn_revert.setObjectName('ghost')
-        self.btn_revert.setMinimumHeight(26)
+        self.btn_revert.setMinimumHeight(34)
         self.btn_revert.clicked.connect(self.on_revert)
         head.addWidget(self.btn_revert)
         self.btn_apply = QtWidgets.QPushButton('一键修改')
         self.btn_apply.setObjectName('primary')
-        self.btn_apply.setMinimumHeight(26)
+        self.btn_apply.setMinimumSize(104, 34)
         self.btn_apply.clicked.connect(self.on_apply)
         self.btn_glow = ButtonGlow(self.btn_apply)
         head.addWidget(self.btn_apply)
         root.addLayout(head)
 
-        # 工具条：换过几项、重新扫描、按名字筛
-        bar = QtWidgets.QHBoxLayout()
-        b_scan = QtWidgets.QPushButton('重新扫描')
-        b_scan.clicked.connect(self.scan_targets)
-        bar.addWidget(b_scan)
-        self.lbl_stat = QtWidgets.QLabel('')
-        self.lbl_stat.setObjectName('muted')
-        bar.addWidget(self.lbl_stat)
-        bar.addStretch(1)
+        # ---- 工具条：搜、扫、修 ----
+        tools = QtWidgets.QHBoxLayout()
+        tools.setSpacing(8)
         self.filter = QtWidgets.QLineEdit()
-        self.filter.setPlaceholderText('筛选名称 …')
-        self.filter.setFixedWidth(140)
+        self.filter.setPlaceholderText('搜索程序名 …')
+        self.filter.setFixedWidth(200)
+        self.filter.setFixedHeight(30)
+        self.filter.setClearButtonEnabled(True)
         self.filter.textChanged.connect(self._apply_filter)
-        bar.addWidget(self.filter)
-        root.addLayout(bar)
-
-        # 第二条：白图标修复
-        bar2 = QtWidgets.QHBoxLayout()
-        bar2.setSpacing(8)
-        self.btn_fix = QtWidgets.QPushButton('一键修复白图标')
+        tools.addWidget(self.filter)
+        QShortcut = QtGui.QShortcut
+        sc_find = QShortcut(QtGui.QKeySequence('Ctrl+F'), self)
+        sc_find.activated.connect(self.filter.setFocus)
+        sc_esc = QShortcut(QtGui.QKeySequence('Esc'), self.filter)
+        sc_esc.setContext(QtCore.Qt.ShortcutContext.WidgetShortcut)
+        sc_esc.activated.connect(self.filter.clear)
+        b_scan = QtWidgets.QPushButton('重新扫描')
+        b_scan.setObjectName('mini')
+        b_scan.setFixedHeight(30)
+        b_scan.setToolTip('重新读一遍停靠栏、桌面快捷方式和系统图标')
+        b_scan.clicked.connect(self.scan_targets)
+        tools.addWidget(b_scan)
+        tools.addStretch(1)
+        self.btn_fix = QtWidgets.QPushButton('白图标修复')
+        self.btn_fix.setObjectName('link')
+        self.btn_fix.setToolTip('白图标＝图标缓存坏了 / 图标文件被删 / 程序本身没图标')
         self.btn_fix.clicked.connect(self.on_fix_icons)
-        bar2.addWidget(self.btn_fix)
-        hint2 = QtWidgets.QLabel('白图标＝图标缓存坏了 / 图标文件被删 / 程序本身没图标')
-        hint2.setObjectName('muted')
-        bar2.addWidget(hint2)
-        bar2.addStretch(1)
+        tools.addWidget(self.btn_fix)
         # 公共桌面上的快捷方式要管理员权限才写得动；给个按钮，重启一次以后不再弹 UAC
         self.btn_admin = None
         if not T.is_admin():
-            self.btn_admin = QtWidgets.QPushButton('以管理员身份重启')
-            self.btn_admin.setObjectName('ghost')
+            self.btn_admin = QtWidgets.QPushButton('以管理员重启')
+            self.btn_admin.setObjectName('mini')
+            self.btn_admin.setFixedHeight(28)
             self.btn_admin.setToolTip('公共桌面（C:\\Users\\Public\\Desktop）上的快捷方式'
                                       '要管理员权限才改得动；重启一次就不用每次点 UAC')
             self.btn_admin.clicked.connect(self.on_relaunch_admin)
-            bar2.addWidget(self.btn_admin)
-        root.addLayout(bar2)
+            tools.addWidget(self.btn_admin)
+        root.addLayout(tools)
 
         split = QtWidgets.QHBoxLayout()
+        split.setSpacing(12)
         root.addLayout(split, 1)
 
         # 左：图标墙（一格一个程序，点一格右边就出它的预览和上传入口）
@@ -210,14 +237,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.grid.files_dropped.connect(self.on_drop_files)
         self.grid.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
         self.grid.customContextMenuRequested.connect(self._grid_menu)
+        self.grid.itemDoubleClicked.connect(self._on_tile_double)
         split.addWidget(self.grid, 1)
 
-        # 右：预览卡片（上面可滚动，操作按钮固定在下方）
+        # 右：预览卡片 + 拖图区（上面可滚动，窗口矮的时候不至于挤成一团）
         right_pane = QtWidgets.QWidget()
-        right_pane.setFixedWidth(272)
+        right_pane.setFixedWidth(300)
         rp = QtWidgets.QVBoxLayout(right_pane)
         rp.setContentsMargins(0, 0, 0, 0)
-        rp.setSpacing(6)
+        rp.setSpacing(10)
 
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
@@ -227,41 +255,85 @@ class MainWindow(QtWidgets.QMainWindow):
         inner.setObjectName('card')
         scroll.setWidget(inner)
         v = QtWidgets.QVBoxLayout(inner)
-        v.setContentsMargins(9, 8, 9, 8)
-        v.setSpacing(3)
+        v.setContentsMargins(14, 13, 14, 14)
+        v.setSpacing(7)
 
-        v.addWidget(self._strong('预览'))
-        # 只留一格：显示这一项此刻在系统里真正在用的那张图标
+        pv_head = QtWidgets.QHBoxLayout()
+        pv_head.addWidget(self._strong('当前图标'))
+        pv_head.addStretch(1)
+        self.lbl_state = QtWidgets.QLabel('未选中')
+        self.lbl_state.setObjectName('stateChip')
+        pv_head.addWidget(self.lbl_state)
+        v.addLayout(pv_head)
+
         self.lbl_before = self._preview_label(checker=True)
-        v.addWidget(self._with_caption('现在在用', self.lbl_before), 0,
-                    QtCore.Qt.AlignmentFlag.AlignHCenter)
+        v.addWidget(self.lbl_before, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        cap = QtWidgets.QLabel('现在在用')
+        cap.setObjectName('muted')
+        cap.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
+        v.addWidget(cap)
 
-        self.lbl_note = QtWidgets.QLabel('点一个图标，这里出预览')
+        self.lbl_sel = QtWidgets.QLabel('还没有选中图标')
+        self.lbl_sel.setObjectName('selName')
+        self.lbl_sel.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
+        self.lbl_sel.setWordWrap(True)
+        v.addWidget(self.lbl_sel)
+
+        self.lbl_note = QtWidgets.QLabel('在左边点一格，就能给它换图')
         self.lbl_note.setObjectName('muted')
         self.lbl_note.setWordWrap(True)
-        self.lbl_note.setMinimumHeight(22)
+        self.lbl_note.setMinimumHeight(48)
         v.addWidget(self.lbl_note)
 
-        # 拖图换图标：把 png / jpg / bmp / webp / gif / ico 拖进来，自动转成 ico
+        v.addSpacing(2)
+        # 拖图换图标：什么格式都行，自动转成 ico
         self.upload = UploadBox()
         self.upload.files_dropped.connect(self.on_drop_icon)
         self.upload.clicked.connect(self.on_pick_icon)
         v.addWidget(self.upload)
 
-        v.addSpacing(4)
+        self.lbl_tip = QtWidgets.QLabel('换的是左边选中的那一项')
+        self.lbl_tip.setObjectName('muted')
+        self.lbl_tip.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
+        v.addWidget(self.lbl_tip)
         v.addStretch(1)
         rp.addWidget(scroll, 1)
         split.addWidget(right_pane)
 
+        # ---- 底部：日志（默认收起）、进度、状态条 ----
+        self.log = QtWidgets.QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setFixedHeight(92)
+        self.log.setVisible(False)
+        root.addWidget(self.log)
+
         self.pb = QtWidgets.QProgressBar()
         self.pb.setRange(0, 100)
         self.pb.setValue(0)
+        self.pb.setVisible(False)
         root.addWidget(self.pb)
 
-        self.log = QtWidgets.QPlainTextEdit()
-        self.log.setReadOnly(True)
-        self.log.setFixedHeight(56)
-        root.addWidget(self.log)
+        sb = QtWidgets.QFrame()
+        sb.setObjectName('statusbar')
+        sbl = QtWidgets.QHBoxLayout(sb)
+        sbl.setContentsMargins(2, 6, 2, 0)
+        sbl.setSpacing(10)
+        self.lbl_status = QtWidgets.QLabel('准备就绪')
+        self.lbl_status.setObjectName('muted')
+        self.lbl_status.setWordWrap(False)
+        self.lbl_status.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored,
+                                      QtWidgets.QSizePolicy.Policy.Preferred)
+        sbl.addWidget(self.lbl_status, 1)
+        self.lbl_stat = QtWidgets.QLabel('')
+        self.lbl_stat.setObjectName('statChip')
+        sbl.addWidget(self.lbl_stat)
+        self.btn_log = QtWidgets.QPushButton('日志')
+        self.btn_log.setObjectName('link')
+        self.btn_log.setCheckable(True)
+        self.btn_log.setFixedWidth(46)
+        self.btn_log.toggled.connect(self.log.setVisible)
+        sbl.addWidget(self.btn_log)
+        root.addWidget(sb)
 
         # 第二页：鼠标皮肤。第一次点进去才建，省启动时间和内存
         self.cursor_page = None
@@ -271,6 +343,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._cursor_host_lay.setSpacing(0)
         self.tabs.addTab(self._cursor_host, '鼠标皮肤')
         self.tabs.currentChanged.connect(self._on_tab_changed)
+        self._update_stat()
+
 
     def _ensure_cursor_page(self):
         if self.cursor_page is None:
@@ -290,7 +364,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _preview_label(self, checker=False):
         lb = QtWidgets.QLabel()
-        lb.setFixedSize(72, 72)
+        lb.setFixedSize(112, 112)
         lb.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         lb.setStyleSheet('background:%s; border:1px solid #2b3343; border-radius:9px;'
                          % ('#232b3a' if checker else '#eff2f7'))
@@ -429,6 +503,11 @@ class MainWindow(QtWidgets.QMainWindow):
     def write_log(self, msg):
         self.log.appendPlainText(msg)
         self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
+        # 日志收起来了，底部状态条就替它说话：总能看到正在干什么
+        if getattr(self, 'lbl_status', None) is not None:
+            one = ' '.join(str(msg).split())
+            self.lbl_status.setText(one)
+            self.lbl_status.setToolTip(one)
 
     def _start(self, fn, on_done, *args, busy=True):
         job = Job(fn, *args)
@@ -438,6 +517,7 @@ class MainWindow(QtWidgets.QMainWindow):
         job.finished.connect(job.deleteLater)
         self.jobs.append(job)
         if busy:
+            self.pb.setVisible(True)
             self.pb.setRange(0, 0)          # 忙碌状态
         job.start()
         return job
@@ -445,6 +525,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _end_busy(self):
         self.pb.setRange(0, 100)
         self.pb.setValue(0)
+        self.pb.setVisible(False)
 
     # ---------- 启动加载卡片 ----------
     def _boot_step(self, pct, text=None):
@@ -555,7 +636,22 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _update_stat(self):
         n = self._custom_count()
-        self.lbl_stat.setText('已换过 %d 项' % n if n else '还没换过图标：点一格，拖张图进去')
+        total = len(self.targets)
+        if not total:
+            self.lbl_stat.setText('正在扫描 …')
+        elif n:
+            self.lbl_stat.setText('已换 %d 项 · %d 个程序' % (n, total))
+        else:
+            self.lbl_stat.setText('还没换过 · %d 个程序' % total)
+        # 一项都没换过时，「一键修改 / 还原」点了也只能弹个提示，不如先灰着
+        has = bool(n)
+        for btn, tip in ((getattr(self, 'btn_apply', None),
+                          '先给一个图标拖张图，换好后再点这里写进系统'),
+                         (getattr(self, 'btn_revert', None),
+                          '还没有换过的图标可以还原')):
+            if btn is not None:
+                btn.setEnabled(has)
+                btn.setToolTip('' if has else tip)
 
     def _log_data_dir(self):
         """数据放哪了：程序目录写不进去时才提示（不然用户找不到 custom / backups）"""
@@ -640,7 +736,7 @@ class MainWindow(QtWidgets.QMainWindow):
         img, _note = self._load_icon_string(live, t)
         if img is None:
             return None
-        pic = img.convert('RGBA').resize((42, 42), Image.LANCZOS)
+        pic = img.convert('RGBA').resize((46, 46), Image.LANCZOS)
         self._pil_cache[key] = pic
         return pic
 
@@ -653,7 +749,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 try:
                     with Image.open(ico) as im:
                         im.load()
-                        pic = im.convert('RGBA').resize((42, 42), Image.LANCZOS)
+                        pic = im.convert('RGBA').resize((46, 46), Image.LANCZOS)
                 except OSError:
                     pic = None
         if pic is None:
@@ -661,22 +757,22 @@ class MainWindow(QtWidgets.QMainWindow):
             if src and os.path.exists(src):
                 img, _how = self._load_icon_string(src + ',0', t)
                 if img is not None:
-                    pic = img.convert('RGBA').resize((42, 42), Image.LANCZOS)
+                    pic = img.convert('RGBA').resize((46, 46), Image.LANCZOS)
         if pic is None and t.path and os.path.exists(t.path):
             nm, _e = core.shell_icon_image(t.path)
             if nm is not None:
-                pic = nm.convert('RGBA').resize((42, 42), Image.LANCZOS)
+                pic = nm.convert('RGBA').resize((46, 46), Image.LANCZOS)
         return pic
 
     def _blank_tile_pixmap(self):
         """包里没有、程序也拿不到图标：画个空板，别让这一格看着像没加载完"""
-        pm = QtGui.QPixmap(42, 42)
+        pm = QtGui.QPixmap(46, 46)
         pm.fill(QtCore.Qt.GlobalColor.transparent)
         p = QtGui.QPainter(pm)
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
         p.setPen(QtCore.Qt.PenStyle.NoPen)
-        p.setBrush(QtGui.QBrush(QtGui.QColor('#262f3e')))
-        p.drawRoundedRect(1, 1, 40, 40, 9, 9)
+        p.setBrush(QtGui.QBrush(QtGui.QColor('#242d38')))
+        p.drawRoundedRect(1, 1, 44, 44, 10, 10)
         p.end()
         return pm
 
@@ -890,11 +986,20 @@ class MainWindow(QtWidgets.QMainWindow):
     def _preview_now(self):
         sel = self.selected_targets()
         if not sel:
-            self.lbl_note.setText('先在左边点一个图标')
+            self.lbl_sel.setText('还没有选中图标')
+            self.lbl_state.setText('未选中')
+            self.lbl_state.setStyleSheet('')
+            self.lbl_note.setText('在左边点一格，就能给它换图')
             self._pv_key = None
             self._set_preview(Image.new('RGBA', (256, 256), (0, 0, 0, 0)))
             return
         t = sel[0]
+        self.lbl_sel.setText(t.label)
+        st, color = self._status_of(t, self._pick_icon_file(t))
+        self.lbl_state.setText(st)
+        self.lbl_state.setStyleSheet(
+            'color:%s; background:#1a212b; border:1px solid #2b3644; border-radius:9px;'
+            ' padding:2px 8px; font-size:10.5px;' % color)
         icon = self._live_icon_string(t)
         self._pv_key = icon
         # 快捷方式只写了「,0」（有序号没路径）时也算没图标：以前把 ',0' 当有值，
@@ -1302,6 +1407,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.write_log('正在把 %s 转成图标并应用 …' % os.path.basename(path))
         self._start(work, done)
+
+    def _on_tile_double(self, item):
+        """双击一格：不用先去右边，直接弹选图框换这一格"""
+        self.grid.clearSelection()
+        item.setSelected(True)
+        self.grid.setCurrentItem(item)
+        self.on_pick_icon()
 
     def on_drop_files(self, key, paths):
         t = self._target_of_key(key)

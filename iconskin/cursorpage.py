@@ -149,8 +149,8 @@ class CursorPage(QtWidgets.QWidget):
     # ---------- 界面 ----------
     def _build(self):
         root = QtWidgets.QVBoxLayout(self)
-        root.setContentsMargins(20, 16, 20, 14)
-        root.setSpacing(12)
+        root.setContentsMargins(18, 10, 18, 10)
+        root.setSpacing(11)
 
         head = QtWidgets.QHBoxLayout()
         box = QtWidgets.QVBoxLayout()
@@ -164,15 +164,17 @@ class CursorPage(QtWidgets.QWidget):
         head.addStretch(1)
         self.btn_back = QtWidgets.QPushButton('回到换之前')
         self.btn_back.setObjectName('ghost')
+        self.btn_back.setMinimumHeight(34)
         self.btn_back.clicked.connect(self.on_back)
         head.addWidget(self.btn_back)
         self.btn_default = QtWidgets.QPushButton('还原 Windows 默认')
         self.btn_default.setObjectName('ghost')
+        self.btn_default.setMinimumHeight(34)
         self.btn_default.clicked.connect(self.on_default)
         head.addWidget(self.btn_default)
         self.btn_apply = QtWidgets.QPushButton('应用这套鼠标')
         self.btn_apply.setObjectName('primary')
-        self.btn_apply.setMinimumHeight(26)
+        self.btn_apply.setMinimumHeight(34)
         self.btn_apply.clicked.connect(self.on_apply)
         head.addWidget(self.btn_apply)
         self.btn_glow = ButtonGlow(self.btn_apply)
@@ -224,25 +226,24 @@ class CursorPage(QtWidgets.QWidget):
         left.addWidget(self.table, 1)
 
         self.hint = QtWidgets.QLabel(
-            '认 .cur / .ani；png / jpg / bmp / gif / webp / ico 也能直接拖进来，自动缩放转成 .cur'
-            '（gif 取第一帧）。名字里带 arrow / text / busy / link 的会自动落到对应位置，'
-            '认不出来的点这一行的「选…」单独指定。点表里任意一行，右边就预览那个位置的指针。')
+            '认 .cur / .ani，图片也能直接拖进来自动转；名字里带 arrow / text / busy 的会自动对位，'
+            '认不出来的点这一行「选…」。点任意一行，右边就预览。')
         self.hint.setObjectName('muted')
         self.hint.setWordWrap(True)
-        left.addWidget(self.hint)
+        root.addWidget(self.hint)
         split.addLayout(left, 1)
 
         # 右栏：预览卡
         right = QtWidgets.QWidget()
-        right.setFixedWidth(264)
+        right.setFixedWidth(300)
         rp = QtWidgets.QVBoxLayout(right)
         rp.setContentsMargins(0, 0, 0, 0)
         rp.setSpacing(8)
         card = QtWidgets.QFrame()
         card.setObjectName('card')
         v = QtWidgets.QVBoxLayout(card)
-        v.setContentsMargins(11, 9, 11, 9)
-        v.setSpacing(6)
+        v.setContentsMargins(14, 13, 14, 13)
+        v.setSpacing(8)
         cap = QtWidgets.QLabel('预览')
         cap.setObjectName('cardTitle')
         v.addWidget(cap)
@@ -256,18 +257,18 @@ class CursorPage(QtWidgets.QWidget):
         self.lbl_pv.setMinimumHeight(24)
         v.addWidget(self.lbl_pv)
 
-        self.btns = QtWidgets.QHBoxLayout()
+        self.btns = QtWidgets.QGridLayout()
         self.btns.setSpacing(6)
         self._group = QtWidgets.QButtonGroup(self)
         self._group.setExclusive(True)
-        for key, text in PREVIEW_STATES:
+        for i, (key, text) in enumerate(PREVIEW_STATES):
             b = QtWidgets.QPushButton(text)
-            b.setObjectName('mini')
+            b.setObjectName('pvchip')
             b.setCheckable(True)
             b.setCursor(QtGui.QCursor(QtCore.Qt.CursorShape.PointingHandCursor))
             b.clicked.connect(lambda _c=False, k=key: self.show_state(k))
             self._group.addButton(b)
-            self.btns.addWidget(b)
+            self.btns.addWidget(b, i // 3, i % 3)
             setattr(self, 'btn_pv_' + key, b)
         v.addLayout(self.btns)
 
