@@ -82,14 +82,6 @@ def custom_icon(target):
     p = custom_icon_path(target)
     return p if os.path.exists(p) else None
 
-
-def custom_icons():
-    """custom 目录里现有的图标：{图标名: 绝对路径}"""
-    d = custom_dir()
-    return {os.path.splitext(f)[0]: os.path.join(d, f)
-            for f in os.listdir(d) if f.lower().endswith('.ico')}
-
-
 def _meipass():
     return getattr(sys, '_MEIPASS', os.path.dirname(sys.executable))
 
@@ -147,42 +139,3 @@ def backup(targets):
     with open(path, 'w', encoding='utf-8') as fh:
         json.dump(data, fh, ensure_ascii=False, indent=2)
     return path
-
-
-def restore(backup_file, targets, dock_writer, lnk_writer):
-    """把备份里的图标写回去；dock_writer(target, icon) / lnk_writer([(file, icon)])"""
-    from . import targets as tmod
-    with open(backup_file, 'r', encoding='utf-8') as fh:
-        data = json.load(fh)
-    dock_items = data.get('dock', {})
-    desk_items = data.get('desktop', {})
-    sys_items = data.get('system', {})
-
-    idx = {t.key: t for t in targets}
-    for key, icon in dock_items.items():
-        t = idx.get(key)
-        if t is not None:
-            dock_writer(t, icon or '')
-
-    for key, icon in sys_items.items():
-        t = idx.get(key)
-        if t is not None:
-            tmod.write_system_icon(t, icon or '')
-
-    pairs = []
-    by_file = {t.extra.get('file', ''): t for t in targets if t.kind == 'desktop'}
-    for f, icon in desk_items.items():
-        if not os.path.exists(f):
-            continue
-        if icon:
-            pairs.append((f, icon))
-            continue
-        # IconLocation 原本是空的（原样写空值 WScript 清不掉），改写成「程序路径,0」
-        t = by_file.get(f)
-        exe = (t.path if t else '') or ''
-        if not exe.lower().endswith(('.exe', '.dll')):
-            exe = ''
-        pairs.append((f, (exe + ',0') if exe else ',0'))
-    if pairs:
-        lnk_writer(pairs)
-    tmod.refresh_icon_cache()

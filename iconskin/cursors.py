@@ -192,23 +192,6 @@ def cursors_dir():
     os.makedirs(p, exist_ok=True)
     return p
 
-
-def stash(folder):
-    """把一整套光标复制进程序自己的 cursors 目录，原文件夹删了也不影响使用"""
-    sub = os.path.join(cursors_dir(), re.sub(r'[^\w\u4e00-\u9fff]+', '_', os.path.basename(
-        folder.rstrip('\\/'))) or '光标')
-    os.makedirs(sub, exist_ok=True)
-    mapping, unknown = scan_folder(folder)
-    out = {}
-    for slot, src in mapping.items():
-        dst = os.path.join(sub, os.path.basename(src))
-        if os.path.abspath(src) != os.path.abspath(dst):
-            with open(src, 'rb') as fi, open(dst, 'wb') as fo:
-                fo.write(fi.read())
-        out[slot] = dst
-    return out, unknown
-
-
 def stash_files(mapping, name='我选的'):
     """把选中的光标复制一份进程序自己的 cursors 目录，原文件夹挪走也不影响"""
     sub = os.path.join(cursors_dir(), re.sub(r'[^\w\u4e00-\u9fff]+', '_', name) or '光标')

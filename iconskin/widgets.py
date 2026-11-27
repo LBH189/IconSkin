@@ -20,47 +20,6 @@ def drop_paths(event):
     return [p for p in (u.toLocalFile() for u in md.urls())
             if p and os.path.isfile(p) and p.lower().endswith(DROP_EXTS)]
 
-
-class TargetTable(QtWidgets.QTableWidget):
-    """目标列表：把图片 / ico 拖到哪一行，就给那一项换图标"""
-    files_dropped = QtCore.Signal(int, list)
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.setAcceptDrops(True)
-        self.viewport().setAcceptDrops(True)
-        self.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.DropOnly)
-
-    @staticmethod
-    def _paths(event):
-        return drop_paths(event)
-
-    def dragEnterEvent(self, event):
-        if drop_paths(event):
-            event.acceptProposedAction()
-        else:
-            event.ignore()
-
-    def dragMoveEvent(self, event):
-        if not drop_paths(event):
-            event.ignore()
-            return
-        row = self.rowAt(event.position().toPoint().y())
-        if row >= 0:
-            self.setCurrentCell(row, 0)
-        event.acceptProposedAction()
-
-    def dropEvent(self, event):
-        paths = drop_paths(event)
-        if not paths:
-            event.ignore()
-            return
-        row = self.rowAt(event.position().toPoint().y())
-        if row >= 0:
-            self.files_dropped.emit(row, paths)
-        event.acceptProposedAction()
-
-
 class TargetGrid(QtWidgets.QListWidget):
     """图标墙：一格一个程序，图标并排铺开。
 
@@ -100,13 +59,6 @@ class TargetGrid(QtWidgets.QListWidget):
         it.setSizeHint(self.gridSize())
         self.addItem(it)
         return it
-
-    def items_with_key(self):
-        return [(self.item(i), self.item(i).data(QtCore.Qt.ItemDataRole.UserRole))
-                for i in range(self.count())]
-
-    def selected_keys(self):
-        return [it.data(QtCore.Qt.ItemDataRole.UserRole) for it in self.selectedItems()]
 
     def key_at(self, pos):
         it = self.itemAt(pos)

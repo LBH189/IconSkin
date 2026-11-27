@@ -298,7 +298,6 @@ def _opaque_ratio(img, thresh=60):
 
 def _content_edge_seeds(img, thresh=128):
     w, h = img.size
-    px = img.load()
     alpha = img.getchannel('A')
     bbox = alpha.point(lambda v: 255 if v >= thresh else 0).getbbox()
     if not bbox:
@@ -318,7 +317,6 @@ def _content_edge_seeds(img, thresh=128):
 
 def _plate_info(img, p, thresh=128):
     w, h = img.size
-    px = img.load()
     alpha = img.getchannel('A')
     bbox = alpha.point(lambda v: 255 if v >= thresh else 0).getbbox()
     if not bbox:
@@ -326,6 +324,7 @@ def _plate_info(img, p, thresh=128):
     cover = ((bbox[2] - bbox[0]) * (bbox[3] - bbox[1])) / float(w * h)
     if cover < p.plate_cover:
         return None
+    px = img.load()
     a = alpha.load()
     edge = []
     for x in range(bbox[0], bbox[2]):

@@ -89,19 +89,6 @@ def diagnose(t):
 
     return 'ok', ''
 
-
-def scan_issues(targets, log=None):
-    """列出所有会显示成白纸/默认图标的目标"""
-    log = log or (lambda msg: None)
-    issues = []
-    for t in targets:
-        code, msg = diagnose(t)
-        if code != 'ok':
-            issues.append({'target': t, 'code': code, 'msg': msg})
-            log('[问题] %s：%s' % (t.label, msg))
-    return issues
-
-
 # ---------- 修复 ----------
 def _custom_icon_for(t, groups):
     """这一项（或同一程序的别的入口）自己换过的那张图"""

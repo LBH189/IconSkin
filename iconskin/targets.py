@@ -379,19 +379,6 @@ def _trash_keep_dir():
     os.makedirs(keep, exist_ok=True)
     return keep
 
-
-def theme_trash_source():
-    """停靠栏回收站现在用的是哪张 png（没换过返回 ''）"""
-    keep = _trash_keep_dir()
-    if not keep:
-        return ''
-    try:
-        with open(os.path.join(keep, 'applied.json'), 'r', encoding='utf-8') as fh:
-            return json.load(fh).get('source', '') or ''
-    except (OSError, ValueError):
-        return ''
-
-
 def write_theme_trash(png_path):
     """把回收站位图换成 png（原图只在第一次备份，之后不再覆盖备份）"""
     from PIL import Image
@@ -455,7 +442,6 @@ def load_desktop_targets(desktop_dirs=None):
     dirs = [d for d in dict.fromkeys(desktop_dirs) if os.path.isdir(d)]
     if not dirs:
         return []
-    dirs_json = json.dumps(dirs, ensure_ascii=False)
     script = '''
 $dirs = @(%s)
 $sh = New-Object -ComObject WScript.Shell
@@ -536,16 +522,6 @@ def relaunch_as_admin():
     except OSError:
         rc = 0
     return rc > 32
-
-
-def read_lnk_icon(path):
-    """回读快捷方式的 IconLocation（写完核对用）"""
-    q = path.replace("'", "''")
-    out = run_ps("$sh = New-Object -ComObject WScript.Shell\n"
-                 "$s = $sh.CreateShortcut('%s')\n"
-                 "Write-Output $s.IconLocation" % q)
-    return out.strip().splitlines()[-1].strip() if out.strip() else ''
-
 
 def read_lnk_icons(paths):
     """一次 PowerShell 把一批快捷方式的 IconLocation 读回来
@@ -977,85 +953,3 @@ def system_icon_path(t):
     if os.path.exists(p):
         return p
     return fallback_icon(t)
-
-
-# ---------- 开始菜单：给「图标库」补全用 ----------
-# 停靠栏 + 桌面只覆盖常用的那几个；客户机器上装了但没放出来的软件，
-# 开始菜单里都有快捷方式，这些也算「他电脑上的软件」。
-_SM_SKIP = ('卸载', 'uninstall', '帮助', 'help', 'readme', '说明', '官网', 'website',
-            '文档', 'manual', '更新', 'update', 'license', '许可')
-
-
-def start_menu_links():
-    """开始菜单里的程序快捷方式，返回 [{name, file, target, icon}]
-
-    只给「图标库」补图标用，不进主界面目标列表。取快捷方式指向的 exe 再抽图标，
-    直接对 .lnk 取图会带一个快捷方式小箭头，做出来的图标很脏。
-    """
-    dirs = []
-    appdata = os.environ.get('APPDATA')
-    if appdata:
-        dirs.append(os.path.join(appdata, r'Microsoft\Windows\Start Menu\Programs'))
-    programdata = os.environ.get('PROGRAMDATA')
-    if programdata:
-        dirs.append(os.path.join(programdata, r'Microsoft\Windows\Start Menu\Programs'))
-    dirs = [d for d in dirs if os.path.isdir(d)]
-    if not dirs:
-        return []
-
-    skip_items = ','.join("'%s'" % k.replace("'", "''") for k in _SM_SKIP)
-    dirs_items = ','.join("'%s'" % d.replace("'", "''") for d in dirs)
-    script = '''
-$dirs = @(%s)
-$skip = @(%s)
-$sh = New-Object -ComObject WScript.Shell
-$out = @()
-foreach ($d in $dirs) {
-  Get-ChildItem -LiteralPath $d -Filter *.lnk -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
-    $low = $_.BaseName.ToLower()
-    foreach ($k in $skip) { if ($low.Contains($k)) { return } }
-    try {
-      $s = $sh.CreateShortcut($_.FullName)
-      $out += [pscustomobject]@{
-        name = $_.BaseName
-        file = $_.FullName
-        target = $s.TargetPath
-        icon = $s.IconLocation
-      }
-    } catch {}
-  }
-}
-$json = $out | ConvertTo-Json -Depth 4
-$enc = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllText($env:TEMP + '\\iconskin_startmenu.json', $json, $enc)
-Write-Output 'ok'
-''' % (dirs_items, skip_items)
-    run_ps(script)
-
-    path = os.path.join(os.environ.get('TEMP', tempfile.gettempdir()), 'iconskin_startmenu.json')
-    if not os.path.exists(path):
-        return []
-    try:
-        with open(path, 'r', encoding='utf-8') as fh:
-            raw = json.load(fh)
-    finally:
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
-    if isinstance(raw, dict):
-        raw = [raw]
-    out, seen = [], set()
-    for r in raw:
-        name = (r.get('name') or '').strip()
-        if not name or name.lower() in seen:
-            continue
-        target = (r.get('target') or '').strip()
-        # 只要真能抽到程序图标的：目标得是个存在的 exe/msi。
-        # 指向文件夹的（ps.lnk → D:\ps）和 UWP 商店应用的（没有 target）跳过。
-        if not target.lower().endswith(('.exe', '.msi')) or not os.path.exists(target):
-            continue
-        seen.add(name.lower())
-        out.append({'name': name, 'file': r.get('file', ''),
-                    'target': target, 'icon': r.get('icon', '')})
-    return out

@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TMP_HOME = os.path.join(tempfile.gettempdir(), 'iconskin_home_test')
 os.environ['ICONSKIN_HOME'] = TMP_HOME
 
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtGui, QtWidgets
 
 from iconskin import packs
 from iconskin import targets as T
@@ -88,7 +88,6 @@ def main():
     T.restart_nexus = lambda exe='': 1234
 
     img = make_sample()
-    before = len(dock_calls) + len(lnk_calls)
     win._apply_image_to(t0, img)
     deadline = time.time() + 30
     while time.time() < deadline:

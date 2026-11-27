@@ -25,8 +25,6 @@ from .widgets import TargetGrid, UploadBox
 from .uifx import ButtonGlow, use_hand_cursor
 
 
-
-
 class _LimCache(OrderedDict):
     """有上限的小缓存：图只留最近用到的那些，堆太满就扔最老的
 
@@ -78,10 +76,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.targets = []
         self.jobs = []
         self.link_groups = {}
-        # 参数一动就重画预览：稍微延时合并连续拖动
-        self._pv_timer = QtCore.QTimer(self)
-        self._pv_timer.setSingleShot(True)
-        self._pv_timer.timeout.connect(self._preview_now)
         self._src_cache = _LimCache(64)   # 目标 key -> (原图, 说明)，避免每拖一格都去读 exe
         self._pil_cache = _LimCache(256)  # (key, 图标值) -> 42×42 的 PIL 图，后台算、界面贴
         self._trimmed = False
@@ -890,18 +884,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # 手快点两行或随手截屏时，右栏还停在上一条的图上，看着就是「预览错了」
         self.on_preview()
 
-    def on_preview_auto(self):
-        self.on_preview()
-
-    # ---------- 预览 ----------
-    def _schedule_preview(self, *_a):
-        """参数变了：合并 200ms 内的连续变化，再重画一次"""
-        if len(self.selected_targets()) != 1:
-            return
-        self._pv_timer.start(200)
-
     def on_preview(self):
-        self._pv_timer.stop()
         self._preview_now()
 
     def _preview_now(self):
@@ -1240,12 +1223,6 @@ class MainWindow(QtWidgets.QMainWindow):
         if t is None:
             return
         self.grid.setCurrentItem(self.grid.itemAt(pos))
-        self._change_menu(t)
-
-    def on_change_icon(self, key):
-        t = next((x for x in self.targets if x.key == key), None)
-        if t is None:
-            return
         self._change_menu(t)
 
     def _change_menu(self, t):
