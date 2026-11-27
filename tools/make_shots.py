@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
-"""生成 README 用的三张界面图：图标墙、选中一格、鼠标皮肤。
+"""生成 README 用的四张界面图：图标墙、选中一格、鼠标皮肤、抠图。
 
 图和代码一起放在 docs/screenshots，GitHub 上直接能看到。
 """
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from PIL import Image
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from iconskin import packs
@@ -16,6 +18,19 @@ from main import _install_zh
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'docs', 'screenshots')
+
+
+def make_demo():
+    """造一张“白底 + 图标”的演示图，模拟用户随手拍/下载的图"""
+    path = os.path.join(tempfile.gettempdir(), 'IconSkin-shot-cut.png')
+    w, h = 780, 560
+    bg = Image.new('RGBA', (w, h), (247, 249, 250, 255))
+    logo = Image.open(os.path.join(ROOT, 'assets', 'app.png')).convert('RGBA')
+    logo.thumbnail((320, 320), Image.LANCZOS)
+    cx, cy = w // 2, h // 2
+    bg.alpha_composite(logo, (cx - logo.width // 2, cy - logo.height // 2))
+    bg.convert('RGB').save(path, 'PNG')
+    return path
 
 
 def main():
@@ -33,7 +48,7 @@ def main():
     def save(name):
         path = os.path.join(OUT, name)
         win.grab().save(path)
-        print('已保存', path, win.size().width(), win.size().height())
+        print('已保存', path, win.size().width(), win.size().height(), flush=True)
 
     tries = [0]
 
@@ -66,7 +81,32 @@ def main():
 
     def step3():
         save('3-鼠标皮肤.png')
-        print('完成')
+        win.tabs.setCurrentIndex(2)
+        QtWidgets.QApplication.processEvents()
+        QtCore.QTimer.singleShot(900, step4)
+
+    def step4():
+        page = win._ensure_cut_page()
+        page.refresh()
+        for i in range(page.cb_target.count()):
+            if page.cb_target.itemText(i) in ('微信', 'QQ'):
+                page.cb_target.setCurrentIndex(i)
+                break
+        page.load_file(make_demo())
+        QtWidgets.QApplication.processEvents()
+        page.on_auto()
+        QtCore.QTimer.singleShot(600, wait4)
+
+    def wait4():
+        page = win.cut_page
+        if page._job is not None:
+            QtCore.QTimer.singleShot(400, wait4)
+            return
+        QtCore.QTimer.singleShot(700, step5)
+
+    def step5():
+        save('4-抠图.png')
+        print('完成', flush=True)
         win._stop_jobs()
         app.quit()
 

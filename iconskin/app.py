@@ -20,6 +20,7 @@ from . import packs
 from . import targets as T
 from .jobs import Job
 from .cursorpage import CursorPage
+from .cutpage import CutPage
 from .theme import QSS
 from .widgets import TargetGrid, UploadBox
 from .uifx import ButtonGlow, use_hand_cursor
@@ -342,9 +343,24 @@ class MainWindow(QtWidgets.QMainWindow):
         self._cursor_host_lay.setContentsMargins(0, 0, 0, 0)
         self._cursor_host_lay.setSpacing(0)
         self.tabs.addTab(self._cursor_host, '鼠标皮肤')
+
+        # 第三页：抠图。也是点进去才建，不拖慢启动
+        self.cut_page = None
+        self._cut_host = QtWidgets.QWidget()
+        self._cut_host_lay = QtWidgets.QVBoxLayout(self._cut_host)
+        self._cut_host_lay.setContentsMargins(0, 0, 0, 0)
+        self._cut_host_lay.setSpacing(0)
+        self.tabs.addTab(self._cut_host, '抠图')
+
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self._update_stat()
 
+
+    def _ensure_cut_page(self):
+        if self.cut_page is None:
+            self.cut_page = CutPage(self)
+            self._cut_host_lay.addWidget(self.cut_page)
+        return self.cut_page
 
     def _ensure_cursor_page(self):
         if self.cursor_page is None:
@@ -355,6 +371,9 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_tab_changed(self, index):
         if self.tabs.widget(index) is self._cursor_host:
             page = self._ensure_cursor_page()
+            page.refresh()
+        elif self.tabs.widget(index) is self._cut_host:
+            page = self._ensure_cut_page()
             page.refresh()
 
     def _strong(self, text):
@@ -443,6 +462,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _stop_jobs(self):
         """退出前等后台线程收尾：QThread 还在跑就被销毁，进程会以 0xC0000409 退出"""
+        cut = getattr(self, 'cut_page', None)
+        if cut is not None:
+            cut.stop()
         for j in list(getattr(self, 'jobs', [])):
             try:
                 if j.isRunning():
@@ -627,6 +649,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if paired_groups:
             self.write_log('已自动对接 %d 组软件路径与快捷方式（同组共用一张图标）'
                            % len(paired_groups))
+        if getattr(self, 'cut_page', None) is not None:
+            self.cut_page.refresh()
         # 桌面快捷方式的图标值一次批量读回来，后面所有地方都只用缓存
         QtCore.QTimer.singleShot(800, self._sync_lnk_icons)
 

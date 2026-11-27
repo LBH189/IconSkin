@@ -70,6 +70,11 @@ QPushButton#mini { padding:4px 9px; font-size:11px; font-weight:500;
 QPushButton#mini:hover { background:#212c38; border-color:#3c4c5d; }
 QPushButton#mini:checked { color:#8fe0bf; border-color:#3f6d5b; background:#16241f; }
 
+QPushButton#soft { background:#16241f; border:1px solid #3f6d5b; color:#9fe8c9; font-weight:600; }
+QPushButton#soft:hover { background:#1b3128; border-color:#4f8f76; color:#c8f5e1; }
+QPushButton#soft:pressed { background:#142019; }
+QPushButton#soft:disabled { color:#5d6778; background:#151a21; border-color:#202833; }
+
 QPushButton#pvchip { padding:3px 7px; font-size:10.5px; font-weight:500;
                      border-radius:7px; background:#19212b; border:1px solid #2a3542; }
 QPushButton#pvchip:hover { background:#212c38; border-color:#3c4c5d; }
