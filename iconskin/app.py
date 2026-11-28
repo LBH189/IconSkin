@@ -1431,7 +1431,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._apply_image_to(t, path)
 
-    def _apply_image_to(self, t, path):
+    def _apply_image_to(self, t, path, keep=False):
         # 先确认这是张能读的图：选错文件时给句人话，别让后台线程抛出「读不出这张图」
         if not packs.can_open_image(path):
             QtWidgets.QMessageBox.warning(
@@ -1439,7 +1439,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 '「%s」读不出来，可能不是图片，或者文件损坏了。\n'
                 '换一张 png / jpg / webp 再试。' % os.path.basename(path))
             return
-        params = self.current_params()
+        # 抠图页已经手工抠好了，写回时不要再套一遍「白底 / 底板」自动抠
+        params = core.Params('keep', None, 22) if keep else self.current_params()
         scale = self.sl_icon_scale.value() / 100.0
         # 一格背后常常是「停靠栏 + 桌面」两个入口：换图必须两个一起写，
         # 只写选中的那一个，桌面上就会一直是旧图标

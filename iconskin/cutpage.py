@@ -899,7 +899,7 @@ class CutPage(QtWidgets.QWidget):
             QtWidgets.QMessageBox.warning(self, '没存上临时文件', str(e))
             return
         self.win.tabs.setCurrentIndex(0)
-        self.win._apply_image_to(t, tmp)
+        self.win._apply_image_to(t, tmp, keep=True)
 
     def on_use_cursor(self):
         """把抠好的图直接当鼠标皮肤：先选位置，再写进系统"""

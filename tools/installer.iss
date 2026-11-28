@@ -4,7 +4,7 @@
 
 #define MyAppName "图标皮肤"
 #define MyAppExeName "IconSkin.exe"
-#define MyAppVersion "1.0.20"
+#define MyAppVersion "1.0.21"
 #define MyAppPublisher "LBH189"
 #define MyAppURL "https://github.com/LBH189/IconSkin"
 

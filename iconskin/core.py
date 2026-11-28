@@ -405,13 +405,18 @@ def cut_image(img, p=None):
             else:
                 note = '底面颜色太花，找不到整块底板，只做了裁边'
     else:
-        info = _plate_info(img, p)
-        if info:
-            col, _cover, uni = info
-            if min(col) >= p.plate_light and uni >= p.plate_uniform:
-                plate, note = col, '抠掉白色托盘'
-            elif p.variant == 'logo' and strip is None and uni >= p.plate_uniform_logo:
-                plate, note = col, '抠掉品牌底板'
+        # 本身已经带透明边，就别再猜「白色托盘」了：白气泡、白描边这类内容
+        # 很容易被当成底板整块抠掉，只做裁边最稳。
+        if _border_transparent_ratio(img) > p.alpha_on_border:
+            note = '本身已带透明，仅裁边规整'
+        else:
+            info = _plate_info(img, p)
+            if info:
+                col, _cover, uni = info
+                if min(col) >= p.plate_light and uni >= p.plate_uniform:
+                    plate, note = col, '抠掉白色托盘'
+                elif p.variant == 'logo' and strip is None and uni >= p.plate_uniform_logo:
+                    plate, note = col, '抠掉品牌底板'
 
     if plate is not None:
         tol = p.logo_tolerance if p.variant == 'logo' else max(p.tolerance, 26)

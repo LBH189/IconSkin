@@ -14,9 +14,9 @@
 
 ## 下载
 
-- `IconSkin-Setup-1.0.20.exe`：安装版，装到 `%LOCALAPPDATA%\Programs\IconSkin`，不弹 UAC
+- `IconSkin-Setup-1.0.21.exe`：安装版，装到 `%LOCALAPPDATA%\Programs\IconSkin`，不弹 UAC
 - `IconSkin.exe`：绿色单文件，双击即用
-- `IconSkin-source-1.0.20.zip`：源码，装好依赖后 `python main.py`
+- `IconSkin-source-1.0.21.zip`：源码，装好依赖后 `python main.py`
 
 ## 怎么用
 
